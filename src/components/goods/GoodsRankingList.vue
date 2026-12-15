@@ -1,0 +1,564 @@
+<template>
+  <div ref="pageRef" v-pull-refresh="{ refresh: refreshMobilePage, disabled: loading }" data-resource-scroll-root class="page-container custom-scrollbar">
+    <div class="page-header">
+      <div class="header-main">
+        <h2 class="page-title"><i :class="[icon, 'icon']"></i> {{ title }}</h2>
+        <span class="page-subtitle">{{ subtitle }}</span>
+      </div>
+      <AppButton
+        v-if="kind === 'lists'"
+        size="sm"
+        icon="fas fa-plus"
+        @click="openCreate"
+      >
+        创建清单
+      </AppButton>
+      <AppButton
+        v-else
+        size="sm"
+        variant="soft"
+        icon="fas fa-trophy"
+        @click="openCreate"
+      >
+        创建好物榜
+      </AppButton>
+    </div>
+
+    <div v-if="listTypes.length > 0" class="category-chips custom-scrollbar">
+      <button
+        class="category-chip"
+        :class="{ 'is-active': activeType === '' }"
+        type="button"
+        @click="selectType('')"
+      >
+        全部
+      </button>
+      <button
+        v-for="type in listTypes"
+        :key="typeKey(type)"
+        class="category-chip"
+        :class="{ 'is-active': activeType === typeKey(type) }"
+        type="button"
+        @click="selectType(typeKey(type))"
+      >
+        {{ type.title || type.name || typeKey(type) }}
+      </button>
+    </div>
+
+    <div v-if="loading && items.length === 0" class="state-wrapper">
+      <LoadingState :text="loadingText" />
+    </div>
+
+    <div v-else-if="error && items.length === 0" class="state-wrapper">
+      <ErrorState title="加载失败" :message="error" @retry="load(true)" />
+    </div>
+
+    <div v-else-if="items.length === 0 && allItems.length > 0" class="state-wrapper">
+      <!-- 分类是前端对「已加载行」的过滤：还没翻完就宣判「暂无」会误导用户。 -->
+      <EmptyState
+        :title="activeType && !noMore ? '该分类在已加载内容中暂无' : '该分类暂无好物'"
+        :description="activeType && !noMore ? '继续加载下一页，可能会找到该分类的内容' : '切换其他分类看看'"
+      />
+      <AppButton v-if="activeType && !noMore" size="sm" @click="load(false)">加载更多</AppButton>
+    </div>
+
+    <div v-else-if="allItems.length === 0" class="state-wrapper">
+      <EmptyState title="暂无好物" description="还没有创建或收录好物，去创建第一个吧" />
+    </div>
+
+    <div v-else class="list-wrapper">
+      <article
+        v-for="item in items"
+        :key="listKey(item)"
+        class="goods-list-card"
+        :data-feed-id="String(item?.id ?? item?.entityId ?? '') || undefined"
+        @click="openDetail(item, $event)"
+      >
+        <div class="list-cover">
+          <AppImage
+            v-if="listCover(item)"
+            :src="listCover(item)"
+            image-class="list-cover-img"
+            fit="cover"
+          />
+          <div v-else class="list-cover-fallback">
+            <i class="fas fa-gift"></i>
+          </div>
+        </div>
+
+        <div class="list-info">
+          <h4 class="list-title">{{ listTitle(item) }}</h4>
+          <p v-if="listMessage(item)" class="list-message">{{ listMessage(item) }}</p>
+          <div class="list-stats">
+            <span v-if="listItemNum(item) > 0"><i class="fas fa-box-open"></i> {{ listItemNum(item) }} 件好物</span>
+            <span v-if="listVoteNum(item) > 0"><i class="fas fa-thumbs-up"></i> {{ listVoteNum(item) }}</span>
+            <span v-if="listFollowNum(item) > 0"><i class="far fa-user"></i> {{ listFollowNum(item) }} 关注</span>
+            <span v-if="listReplyNum(item) > 0"><i class="far fa-comment"></i> {{ listReplyNum(item) }}</span>
+          </div>
+        </div>
+
+        <div class="list-arrow">
+          <i class="fas fa-chevron-right"></i>
+        </div>
+      </article>
+
+      <div class="pagination-footer">
+        <LoadingState v-if="loading && allItems.length > 0" text="加载更多中..." />
+        <button v-else-if="error && allItems.length > 0" class="retry-inline" @click="load(true)">加载失败，点击重试</button>
+        <div v-else-if="noMore" class="no-more">没有更多了</div>
+      </div>
+    </div>
+
+    <CreateGoodsListDialog
+      :is-open="createOpen"
+      :kind="kind"
+      @close="closeCreate"
+      @created="handleCreated"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { vPullRefresh } from '../../directives/pullRefresh';
+import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed } from 'vue';
+import { useRouter } from 'vue-router';
+import { CoolapkTauriAPI } from '../../api/coolapk';
+import AppButton from '../common/AppButton.vue';
+import AppImage from '../common/AppImage.vue';
+import LoadingState from '../common/LoadingState.vue';
+import ErrorState from '../common/ErrorState.vue';
+import EmptyState from '../common/EmptyState.vue';
+import CreateGoodsListDialog from './CreateGoodsListDialog.vue';
+import { useAuthStore } from '../../stores/auth';
+import { applyGoodsRows, getGoodsRowState, type GoodsRowState } from '../../stores/goodsRows';
+import { captureRouteTransitionAnchor } from '../../utils/containerTransform';
+import { showToast } from '../../utils/toast';
+
+const props = withDefaults(
+  defineProps<{
+    kind: 'lists' | 'ranking';
+    title: string;
+    subtitle: string;
+    icon?: string;
+    uid?: string;
+    loadingText?: string;
+  }>(),
+  {
+    icon: 'fas fa-gift',
+    uid: '',
+    loadingText: '正在加载好物...',
+  },
+);
+
+const router = useRouter();
+const authStore = useAuthStore();
+
+const listTypes = ref<any[]>([]);
+const activeType = ref('');
+const allItems = ref<any[]>([]);
+const page = ref(1);
+const loading = ref(false);
+const error = ref('');
+const noMore = ref(false);
+const createOpen = ref(false);
+
+const items = computed(() => {
+  let list = allItems.value;
+  if (props.kind === 'ranking') {
+    list = list
+      .filter((item) => isVoteList(item))
+      .sort((a, b) => listVoteNum(b) - listVoteNum(a));
+  }
+  if (!activeType.value) return list;
+  return list.filter((item) => {
+    const info = goodsListInfo(item);
+    return String(info?.list_type ?? '') === String(activeType.value);
+  });
+});
+
+const detailBase = computed(() => (props.kind === 'lists' ? '/goods/lists' : '/goods/ranking'));
+
+function typeKey(type: any): string {
+  return String(type?.id ?? type?.entityId ?? type?.title ?? '');
+}
+
+function listKey(item: any): string {
+  return String(item?.id ?? item?.entityId ?? `${item?.uid}-${item?.dateline}`);
+}
+
+function goodsListInfo(item: any): any {
+  return item?.goodsListInfo || item || {};
+}
+
+function listCover(item: any): string {
+  const info = goodsListInfo(item);
+  return info.cover || info.coverPic || info.logo || info.pic || item?.pic || item?.logo || '';
+}
+
+function listTitle(item: any): string {
+  const info = goodsListInfo(item);
+  return info.title || item?.title || '未命名好物';
+}
+
+function listMessage(item: any): string {
+  const info = goodsListInfo(item);
+  return info.message || info.description || info.sort_message || '';
+}
+
+/**
+ * 统计字段优先读行状态注册表：详情页（或本页刷新）写入的最新值存在时
+ * 覆盖本页持有的行对象副本，避免从详情返回后计数陈旧。
+ */
+function rowStat(item: any, pick: (state: GoodsRowState) => number | undefined, fallback: number): number {
+  const state = getGoodsRowState(listKey(item));
+  const v = state ? pick(state) : undefined;
+  return v === undefined ? fallback : v;
+}
+
+function listItemNum(item: any): number {
+  return rowStat(item, (s) => s.itemNum, Number(goodsListInfo(item)?.item_num || 0));
+}
+
+function listVoteNum(item: any): number {
+  return rowStat(item, (s) => s.voteNum, Number(goodsListInfo(item)?.vote_num || 0));
+}
+
+function isVoteList(item: any): boolean {
+  const v = goodsListInfo(item)?.is_open_vote;
+  return v === true || v === 1 || v === '1';
+}
+
+function listFollowNum(item: any): number {
+  return rowStat(item, (s) => s.followNum, Number(goodsListInfo(item)?.follow_num || 0));
+}
+
+function listReplyNum(item: any): number {
+  return rowStat(item, (s) => s.replynum, Number(goodsListInfo(item)?.reply_num || 0));
+}
+
+async function loadTypes() {
+  try {
+    const res = await CoolapkTauriAPI.getGoodsListTypes();
+    const data = res?.data;
+    listTypes.value = Array.isArray(data) ? data : [];
+  } catch (err) {
+    console.warn('加载好物分类失败', err);
+  }
+}
+
+async function load(isRefresh = false) {
+  if (loading.value) return;
+  if (isRefresh) {
+    page.value = 1;
+    noMore.value = false;
+    error.value = '';
+  } else if (noMore.value) {
+    return;
+  }
+  loading.value = true;
+  try {
+    const uid = props.uid || '';
+    const res = await CoolapkTauriAPI.getGoodsList({ uid, page: page.value });
+    const list = (res?.data && Array.isArray(res.data)) ? res.data : [];
+    if (list.length === 0) {
+      noMore.value = true;
+    } else {
+      if (isRefresh) {
+        allItems.value = list;
+      } else {
+        const existing = new Set(allItems.value.map(listKey));
+        allItems.value.push(...list.filter((i: any) => !existing.has(listKey(i))));
+      }
+      page.value++;
+      // 加载到的行灌入注册表，作为后续跨页合并与覆盖展示的基准。
+      applyGoodsRows(list);
+    }
+  } catch (err: any) {
+    error.value = err?.message || '加载失败';
+  } finally {
+    loading.value = false;
+  }
+}
+
+function selectType(_type: string) {
+  activeType.value = _type;
+}
+
+function openDetail(item: any, event?: MouseEvent) {
+  const id = String(item?.id ?? item?.entityId ?? '');
+  if (!id) {
+    // 卡片可点击却毫无反应，用户无法判断是加载失败还是缺数据。
+    showToast('该条目缺少标识，暂时无法打开', 'info');
+    return;
+  }
+  const sourceEl = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  captureRouteTransitionAnchor(sourceEl, `feed:${id}`, router.currentRoute?.value?.path || '');
+  router.push(`${detailBase.value}/${id}`);
+}
+
+function openCreate() {
+  if (!authStore.isLoggedIn) {
+    authStore.openLoginModal();
+    return;
+  }
+  createOpen.value = true;
+}
+
+function closeCreate() {
+  createOpen.value = false;
+}
+
+function handleCreated() {
+  createOpen.value = false;
+  void load(true);
+}
+
+const pageRef = ref<HTMLElement | null>(null);
+
+function onScrollEvent(e: Event) {
+  // window 捕获监听会收到所有滚动元素的事件：横向滚动条（分类 chips 等）的
+  // scrollHeight - clientHeight ≈ 0，会被误判成「到底了」而白白消耗一页分页。
+  if (loading.value || noMore.value) return;
+  if (pageRef.value && e.target !== pageRef.value) return;
+  const el = e.target as HTMLElement;
+  const scrollDiff = el && el.scrollHeight
+    ? el.scrollHeight - el.scrollTop - el.clientHeight
+    : 999;
+  if (scrollDiff < 260) {
+    void load(false);
+  }
+}
+
+function bindGlobalListeners() {
+  window.addEventListener('scroll', onScrollEvent, { capture: true, passive: true });
+}
+
+function unbindGlobalListeners() {
+  window.removeEventListener('scroll', onScrollEvent, true);
+}
+
+onMounted(() => {
+  void loadTypes();
+  void load(true);
+});
+
+// 从详情页（keep-alive）返回时静默补拉第 1 页：详情页的收藏/评论/投票
+// 只回写它自己那份副本，这里按 id 原地合并进已加载行并同步注册表，
+// 不重置分页与滚动位置，避免打断用户的浏览状态。
+async function refreshOnActivated() {
+  if (loading.value || allItems.value.length === 0) return;
+  try {
+    const res = await CoolapkTauriAPI.getGoodsList({ uid: props.uid || '', page: 1 });
+    const list = (res?.data && Array.isArray(res.data)) ? res.data : [];
+    if (list.length === 0) return;
+    applyGoodsRows(list);
+    const byId = new Map(list.map((row: any) => [listKey(row), row]));
+    const known = new Set(allItems.value.map(listKey));
+    // 旧行按 id 原地覆盖；同时把服务端新出现、本地还没有的行插到头部，
+    // 否则别人新建的清单在返回列表后看不到，必须手动下拉才会出现。
+    const fresh = list.filter((row: any) => !known.has(listKey(row)));
+    allItems.value = [...fresh, ...allItems.value.map((row) => byId.get(listKey(row)) || row)];
+  } catch {
+    // 静默刷新失败不打扰用户；用户仍可下拉或翻页重试。
+  }
+}
+
+onActivated(() => {
+  bindGlobalListeners();
+  void refreshOnActivated();
+});
+onDeactivated(unbindGlobalListeners);
+onUnmounted(unbindGlobalListeners);
+
+// 下拉仅刷新当前栏目，不切换筛选、路由或页面实例。
+async function refreshMobilePage() { await load(true); }
+</script>
+
+<style scoped>
+.page-container {
+  width: 100%;
+  max-width: var(--feed-max-width);
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--space-5);
+  margin: 0 auto;
+}
+
+.page-header {
+  margin-bottom: var(--space-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.header-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.page-title {
+  font-size: var(--font-size-title-lg);
+  font-weight: var(--font-weight-bold);
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.page-title .icon {
+  color: var(--brand-primary);
+}
+
+.page-subtitle {
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+}
+
+.category-chips {
+  display: flex;
+  gap: var(--space-2);
+  padding: 0 0 var(--space-4) 0;
+  overflow-x: auto;
+  margin-bottom: var(--space-2);
+}
+
+.category-chip {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--font-size-caption);
+  padding: 5px 14px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-default);
+}
+
+.category-chip:hover {
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+
+.category-chip.is-active {
+  background-color: var(--brand-soft);
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.state-wrapper {
+  padding: var(--space-10) 0;
+}
+
+.list-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.goods-list-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  cursor: pointer;
+  transition: all var(--duration-normal) var(--ease-default);
+}
+
+.goods-list-card:hover {
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-md);
+}
+
+.list-cover {
+  width: 88px;
+  height: 88px;
+  flex: 0 0 88px;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background-color: var(--background-secondary);
+  border: 1px solid var(--border-light);
+}
+
+.list-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.list-cover-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  font-size: 30px;
+}
+
+.list-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.list-title {
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.list-message {
+  font-size: var(--font-size-caption);
+  color: var(--text-secondary);
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.list-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+}
+
+.list-arrow {
+  color: var(--text-tertiary);
+}
+
+.pagination-footer {
+  padding: var(--space-4) 0;
+  text-align: center;
+}
+
+.no-more {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-caption);
+}
+
+.retry-inline {
+  border: 0;
+  background: transparent;
+  color: var(--brand-primary);
+  font-size: var(--font-size-caption);
+  cursor: pointer;
+}
+</style>
