@@ -1,0 +1,165 @@
+name: Build and Release Debug APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-debug-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ANDROID_NDK_VERSION: 27.2.12479018
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android platform, build-tools and NDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+
+      # 固定 debug 签名：后续每次构建都用同一把 debug 密钥签名，
+      # 使新安装包可以直接覆盖安装旧版本。密钥库为公开的 debug 密钥（口令 android）。
+      - name: Restore fixed debug signing keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          cp .github/debug.keystore "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+
+      - name: Build app-debug.apk
+        run: npm run android:build -- --debug --target aarch64 --apk --ci
+
+      - name: Prepare app-debug.apk
+        run: |
+          apk="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*-debug.apk' | head -n 1)"
+          if [ -z "$apk" ]; then
+            echo "未找到调试包" >&2
+            find src-tauri/gen/android/app/build/outputs -maxdepth 5 -type f || true
+            exit 1
+          fi
+          cp "$apk" app-debug.apk
+          ls -lh app-debug.apk
+
+      - name: Verify app-debug.apk signer and package
+        run: |
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          aapt="$(find "$sdk_root/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          if [ -z "$apksigner" ] || [ -z "$aapt" ]; then
+            echo "未找到 apksigner 或 aapt" >&2
+            exit 1
+          fi
+          cert_sha256="$("$apksigner" verify --print-certs app-debug.apk | sed -n 's/^.*certificate SHA-256 digest: //p' | head -n 1)"
+          echo "APK signer SHA-256: $cert_sha256"
+          expected_sha256="bd9b290c0aff9f6647ed3fd815feb93c58206dbd6348a6be822d1fd90e7da063"
+          if [ "$cert_sha256" != "$expected_sha256" ]; then
+            echo "错误：APK 签名与固定调试签名不一致" >&2
+            exit 1
+          fi
+          badging="$("$aapt" dump badging app-debug.apk)"
+          package_line="$(grep '^package:' <<< "$badging")"
+          echo "$package_line"
+          if ! grep -qF "name='com.coolapk.oc'" <<< "$package_line"; then
+            echo "错误：APK 包名不是 com.coolapk.oc" >&2
+            exit 1
+          fi
+          version="$(sed -n "s/.*APP_VERSION = '\([^']*\)'.*/\1/p" src/constants/version.ts)"
+          if ! grep -qF "versionName='$version'" <<< "$package_line"; then
+            echo "错误：APK 版本号与 APP_VERSION ($version) 不一致" >&2
+            exit 1
+          fi
+
+      - name: Upload app-debug.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: app-debug.apk
+          if-no-files-found: error
+
+      - name: Resolve release tag
+        id: release
+        if: github.ref == 'refs/heads/main'
+        run: |
+          version="$(sed -n "s/.*APP_VERSION = '\([^']*\)'.*/\1/p" src/constants/version.ts)"
+          if [ -z "$version" ]; then
+            echo "无法从 src/constants/version.ts 读取版本号" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # 同一版本固定使用同一个标签，新构建会原地替换 Release 中的安装包。
+          echo "tag=v${version}-debug" >> "$GITHUB_OUTPUT"
+          echo "发布标签: v${version}-debug"
+
+      - name: Create or update GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: Coolapk OC ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          body: |
+            Coolapk OC Android 调试版自动构建。
+
+            - 版本：`${{ steps.release.outputs.version }}`
+            - 提交：`${{ github.sha }}`
+            - 安装包：`app-debug.apk`
+            - 包名：`com.coolapk.oc`
+            - 签名：固定 debug 签名，可直接覆盖安装后续 debug 版本
+
+            首次从其他签名版本切换时，需要先卸载旧应用再安装。
+          files: app-debug.apk
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
