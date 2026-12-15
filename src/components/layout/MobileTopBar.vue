@@ -27,6 +27,9 @@
     <strong v-else class="mobile-page-title">{{ pageTitle }}</strong>
 
     <div class="mobile-top-actions">
+      <button v-if="route.path !== '/ai'" type="button" class="mobile-icon-button" aria-label="AI 工作台" title="AI 工作台" @click="router.push('/ai')">
+        <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
+      </button>
       <button v-if="route.path !== '/'" type="button" class="mobile-icon-button" data-overlay-trigger="search" aria-label="搜索" @click="appStore.openSearch">
         <i class="fas fa-magnifying-glass"></i>
       </button>
@@ -87,6 +90,7 @@ const routeTitles: Record<string, string> = {
   '/games': '游戏',
   '/downloads': '下载管理',
   '/topics': '话题',
+  '/ai': 'AI 工作台',
   '/favorites': '收藏',
   '/my-likes': '我的赞',
   '/followed-nodes': '我关注的论坛',

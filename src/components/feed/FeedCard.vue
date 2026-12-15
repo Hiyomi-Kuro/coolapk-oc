@@ -251,8 +251,21 @@
         @open-comment="officialMobileDetail ? scrollToMobileComments() : toggleComments()"
         @toggle-fav="toggleFav"
         @forward="openForwardDialog"
+        :ai-enabled="!replyMode"
         @open-like-list="openLikeList"
         @open-forward-list="openForwardList"
+        @ai-analyze="openAiAnalysis"
+      />
+    </Teleport>
+
+    <Teleport to="body">
+      <AiFeedAnalysis
+        v-if="aiAnalysisOpen"
+        :feed="feed"
+        :feed-id="String(actionFeedId)"
+        :selected-text="aiSelectedText"
+        :context-type="detailMode ? 'feed_detail' : 'feed'"
+        @close="aiAnalysisOpen = false"
       />
     </Teleport>
 
@@ -425,6 +438,7 @@ import VoteCard from './VoteCard.vue';
 import FeedImageGrid from './FeedImageGrid.vue';
 import FeedVideoCard from './FeedVideoCard.vue';
 import FeedActionBar from './FeedActionBar.vue';
+import AiFeedAnalysis from '../ai/AiFeedAnalysis.vue';
 import FeedCollectionPickerDialog from './FeedCollectionPickerDialog.vue';
 import FeedCommentSection from './FeedCommentSection.vue';
 import FeedManagementDialog from './FeedManagementDialog.vue';
@@ -1479,7 +1493,10 @@ const commentsAuthorOnly = ref(false);
 let commentsFirstItem = '';
 let commentsLastItem = '';
 let commentsRequestVersion = 0;
-const hasBlockingOverlay = computed(() => Boolean(dyhShareOpen.value || privateShareOpen.value || feedManagementMode.value || appStore.activeImageViewer || appStore.isSearchOpen || appStore.isPublishOpen || authStore.isLoginModalOpen || forwardOpen.value || interactionMode.value || historyDialogOpen.value || collectionPickerOpen.value || moreMenuOpen.value || statisticsOpen.value));
+const aiAnalysisOpen = ref(false);
+const aiSelectedText = ref('');
+function openAiAnalysis() { const selected = typeof window !== 'undefined' ? window.getSelection?.()?.toString().trim() || '' : ''; aiSelectedText.value = selected.slice(0, 2000); aiAnalysisOpen.value = true; moreMenuOpen.value = false; }
+const hasBlockingOverlay = computed(() => Boolean(aiAnalysisOpen.value || dyhShareOpen.value || privateShareOpen.value || feedManagementMode.value || appStore.activeImageViewer || appStore.isSearchOpen || appStore.isPublishOpen || authStore.isLoginModalOpen || forwardOpen.value || interactionMode.value || historyDialogOpen.value || collectionPickerOpen.value || moreMenuOpen.value || statisticsOpen.value));
 
 /** 收藏状态同样回写实体字段，列表与详情不再各自保存一份副本。 */
 function syncFavoriteToFeed() {

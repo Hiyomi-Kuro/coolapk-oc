@@ -247,3 +247,26 @@ pub(super) async fn search(
     };
     mapped(result)
 }
+
+/// 话题相关动态（只读）。
+pub(super) async fn topic_feeds(
+    ctx: &BridgeCtx,
+    tag: &str,
+    page: u32,
+    list_type: &str,
+) -> Result<Value, ApiError> {
+    let state = state(ctx)?;
+    mapped(state.client.get_topic_feeds(tag, page, list_type, "", "", 0).await)
+}
+
+/// 热榜/热门动态（只读），用于 AI 信息流候选来源。
+pub(super) async fn hot_feeds(ctx: &BridgeCtx, page: u32) -> Result<Value, ApiError> {
+    let state = state(ctx)?;
+    mapped(state.client.get_hot_feeds(page).await)
+}
+
+/// 最新快讯动态（只读）。
+pub(super) async fn latest_feeds(ctx: &BridgeCtx, page: u32) -> Result<Value, ApiError> {
+    let state = state(ctx)?;
+    mapped(state.client.get_latest_feeds(page).await)
+}

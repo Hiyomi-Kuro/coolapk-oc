@@ -57,6 +57,7 @@ const settingsMenu = [
   { path: '/settings/startup', label: '启动与行为', icon: 'fas fa-power-off' },
   { path: '/settings/device', label: '设备信息', icon: 'fas fa-mobile-alt' },
   { path: '/settings/agent', label: 'Agent 接口', icon: 'fas fa-robot' },
+  { path: '/settings/ai', label: 'AI 设置', icon: 'fas fa-wand-magic-sparkles' },
   { path: '/settings/diagnostics', label: '诊断日志', icon: 'fas fa-file-lines' },
   { path: '/settings/about', label: '关于酷安', icon: 'fas fa-info-circle' },
 ].filter(item => !webRouteFallback(item.path));

@@ -780,7 +780,8 @@ impl WriteCall {
                 format!("{}话题 {tag}", if *follow { "关注" } else { "取消关注" })
             }
             Self::SendMessage { uid, message } => {
-                format!("给用户 {uid} 发私信：{} 字", message.chars().count())
+                let preview: String = message.chars().take(300).collect();
+                format!("给用户 {uid} 发私信（{} 字）：\n{}", message.chars().count(), preview)
             }
             Self::CollectionCreate(args) => format!("新建收藏单：{}", args.title),
             Self::CollectionUpdate(args) => format!(

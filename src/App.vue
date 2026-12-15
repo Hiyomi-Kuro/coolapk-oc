@@ -234,6 +234,7 @@ import { getKeepAliveMax, getPageComponentKey, isSettingsPagePath } from './util
 import { logDiagnostic } from './utils/diagnosticLogger';
 import { setupKeyboardScrollAssist, setupViewportHeight } from './utils/viewport';
 import { registerAgentBridgeConfirm } from './utils/agentBridgeConfirm';
+import { registerAiGlobalListeners, unregisterAiGlobalListeners } from './api/ai';
 
 const { isSidebarTransitionActive, resetSidebarTransition, consumePageTabTransition } = useSidebarTransition();
 
@@ -893,6 +894,7 @@ onMounted(() => {
   }
   // Agent 写操作确认：只在本机 MCP 客户端请求时触发，未开启接口时不会收到事件。
   if (!isWebBuild) void registerAgentBridgeConfirm().then(unlisten => { unregisterAgentBridgeConfirm = unlisten; });
+  if (!isWebBuild) void registerAiGlobalListeners();
   unregisterViewport = setupViewportHeight();
   unregisterKeyboardAssist = setupKeyboardScrollAssist();
   window.addEventListener('resize', settingsStore.refreshAutoZoom);
@@ -957,6 +959,7 @@ onUnmounted(() => {
   unregisterAndroidCounts?.();
   unregisterAndroidError?.();
   unregisterAgentBridgeConfirm?.();
+  unregisterAiGlobalListeners();
   window.removeEventListener('check-for-update', handleCheckForUpdate);
   window.removeEventListener('coolapk:install-update', handleDownloadCenterInstall);
   window.removeEventListener('coolapk:retry-update', handleDownloadCenterRetry);

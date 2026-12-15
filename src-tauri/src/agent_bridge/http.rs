@@ -29,7 +29,7 @@ pub struct BridgeCtx {
     pub state: Option<Arc<AppState>>,
     pub config: Arc<RwLock<AgentBridgeConfig>>,
     pub audit: AuditSink,
-    pub limits: Limits,
+    pub limits: Arc<Limits>,
     /// 写操作确认通道与幂等缓存；测试可注入独立实例。
     pub(super) confirm: Option<Arc<ConfirmBroker>>,
     pub(super) dedupe: Option<Arc<WriteDedupe>>,
@@ -195,23 +195,23 @@ impl ApiError {
         }
     }
 
-    pub(super) fn status_code(&self) -> u16 {
+    pub(crate) fn status_code(&self) -> u16 {
         self.status.as_u16()
     }
 
-    pub(super) fn message(&self) -> &str {
+    pub(crate) fn message(&self) -> &str {
         self.message.as_str()
     }
 
-    pub(super) fn retryable(&self) -> bool {
+    pub(crate) fn retryable(&self) -> bool {
         self.retryable
     }
 
-    pub(super) fn error_code(&self) -> Option<&'static str> {
+    pub(crate) fn error_code(&self) -> Option<&'static str> {
         self.error_code
     }
 
-    pub(super) fn retry_after(&self) -> Option<u64> {
+    pub(crate) fn retry_after(&self) -> Option<u64> {
         self.retry_after
     }
 

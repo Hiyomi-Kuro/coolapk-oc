@@ -31,7 +31,13 @@
         :feed="feedDetail"
         :target-reply-id="targetReplyId"
       >
-        <template #after-content><FeedRelatedLinks :links="relatedLinks" /></template>
+        <template #after-content>
+          <div class="feed-detail-ai-entry">
+            <button type="button" class="detail-ai-open-btn" @click="openAiAnalysis"><i class="fas fa-wand-magic-sparkles"></i> AI 分析这条动态</button>
+            <span class="detail-ai-hint">总结动态、评论观点聚类、情绪分析、争议焦点、事实性主张提取、深度研究…</span>
+          </div>
+          <FeedRelatedLinks :links="relatedLinks" />
+        </template>
       </FeedDetailSplitLayout>
       <FeedCard
         ref="refreshFeedCard"
@@ -42,10 +48,26 @@
         :auto-open-comments="officialMobileDetail || !loading"
         :target-reply-id="targetReplyId"
       >
-        <template #after-content><FeedRelatedLinks :links="relatedLinks" /></template>
+        <template #after-content>
+          <div class="feed-detail-ai-entry">
+            <button type="button" class="detail-ai-open-btn" @click="openAiAnalysis"><i class="fas fa-wand-magic-sparkles"></i> AI 分析这条动态</button>
+            <span class="detail-ai-hint">总结动态、评论观点聚类、情绪分析、争议焦点、事实性主张提取、深度研究…</span>
+          </div>
+          <FeedRelatedLinks :links="relatedLinks" />
+        </template>
       </FeedCard>
       <EmptyState v-else title="原动态不存在" description="这条动态可能已经被删除" />
     </div>
+    <Teleport to="body">
+      <AiFeedAnalysis
+        v-if="aiAnalysisOpen && feedDetail"
+        :feed="feedDetail"
+        :feed-id="String(props.feedId)"
+        :selected-text="aiSelectedText"
+        context-type="feed_detail"
+        @close="aiAnalysisOpen = false"
+      />
+    </Teleport>
   </div>
 </template>
 
@@ -71,6 +93,7 @@ import {
 } from '../utils/relatedLinks';
 import { logDiagnostic, summarizeDiagnosticError } from '../utils/diagnosticLogger';
 import FeedRelatedLinks from '../components/feed/FeedRelatedLinks.vue';
+import AiFeedAnalysis from '../components/ai/AiFeedAnalysis.vue';
 import { useMobileLayout, useOfficialMobileFeedDetail, useWideSplitLayout } from '../composables/useOfficialMobileFeedDetail';
 import { usePageTabTitle } from '../composables/usePageTabTitle';
 import { useSettingsStore } from '../stores/settings';
@@ -106,6 +129,13 @@ const commentHeaderJoined = ref(false);
 const refreshFeedCard = ref<InstanceType<typeof FeedCard> | null>(null);
 const refreshAnswerCard = ref<InstanceType<typeof QuestionAnswerCard> | null>(null);
 const relatedEntities = ref<Record<string, unknown>[]>([]);
+const aiAnalysisOpen = ref(false);
+const aiSelectedText = ref('');
+function openAiAnalysis() {
+  const selected = typeof window !== 'undefined' ? window.getSelection?.()?.toString().trim() || '' : '';
+  aiSelectedText.value = selected.slice(0, 2000);
+  aiAnalysisOpen.value = true;
+}
 const relatedLinks = computed(() => buildFeedRelatedLinks(relatedEntities.value, props.feedId));
 let entryPositionApplied = false;
 // onActivated 在首次挂载时也会触发（晚于 onMounted），首次激活不重复请求详情。
@@ -592,4 +622,9 @@ watch(relatedTargetFeedId, (id, _, onCleanup) => {
   border-left: none;
   box-shadow: none;
 }
+
+.feed-detail-ai-entry { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface); border-top: 1px solid var(--border-light); }
+.detail-ai-open-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid color-mix(in srgb, var(--brand-primary) 35%, var(--border-light)); background: var(--brand-soft); color: var(--brand-primary); border-radius: 10px; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.detail-ai-open-btn:hover { background: var(--brand-primary); color: #fff; }
+.detail-ai-hint { font-size: 12px; color: var(--text-tertiary); line-height: 1.5; }
 </style>

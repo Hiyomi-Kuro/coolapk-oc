@@ -35,7 +35,7 @@ fn test_ctx(name: &str, scopes: Vec<AgentBridgeScope>, transport: AgentBridgeTra
             mcp_port: None,
         })),
         audit: AuditSink::new(&dir),
-        limits: Limits::new(),
+        limits: Arc::new(Limits::new()),
         confirm: Some(Arc::new(super::write::ConfirmBroker::default())),
         dedupe: Some(Arc::new(super::write::WriteDedupe::new())),
     })
@@ -753,7 +753,7 @@ fn write_ctx_with_scopes(name: &str, mode: AgentBridgeWriteMode, scopes: Vec<Age
             mcp_port: None,
         })),
         audit: AuditSink::new(&dir),
-        limits: Limits::new(),
+        limits: Arc::new(Limits::new()),
         confirm: Some(Arc::new(super::write::ConfirmBroker::default())),
         dedupe: Some(Arc::new(super::write::WriteDedupe::new())),
     })

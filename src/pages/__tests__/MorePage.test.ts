@@ -51,7 +51,8 @@ describe('MorePage.vue', () => {
     await download!.trigger('click');
     expect(mockPush).toHaveBeenLastCalledWith('/downloads');
     await wrapper.get('.clear-search-btn').trigger('click');
-    expect(wrapper.findAll('.featured-btn-item')).toHaveLength(10);
+    expect(wrapper.findAll('.featured-btn-item')).toHaveLength(11);
+    expect(wrapper.text()).toContain('AI 工作台');
     expect(wrapper.findAll('.category-section .hub-card-item')).toHaveLength(8);
     wrapper.unmount();
   });

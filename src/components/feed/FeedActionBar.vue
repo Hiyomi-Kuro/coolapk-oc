@@ -21,6 +21,11 @@
       <span>{{ officialDetail ? (formatCount(replyCount, '0')) : formatCount(replyCount) }}</span>
     </button>
 
+    <button v-if="!replyMode && aiEnabled && !officialDetail" type="button" class="action-btn ai-analyze-btn" title="AI 分析动态" aria-label="AI 分析动态" @click.stop="$emit('ai-analyze')">
+      <i class="fas fa-wand-magic-sparkles action-icon"></i>
+      <span class="ai-analyze-label">AI</span>
+    </button>
+
     <div class="action-group">
       <button
         type="button"
@@ -70,6 +75,7 @@ const props = defineProps<{
   /** 评论记录没有独立收藏语义，replyMode 下禁用收藏入口。 */
   allowFav?: boolean;
   officialDetail?: boolean;
+  aiEnabled?: boolean;
   likenum?: number;
   replynum?: number;
   favnum?: number;
@@ -92,6 +98,7 @@ const emit = defineEmits<{
   (e: 'like-changed', payload: { feedId: string | number; liked: boolean; count: number }): void;
   /** 转发成功后回抛最新转发数，宿主据此回写 feed.sharenum，列表与详情共享同一份数据。 */
   (e: 'share-changed', payload: { feedId: string | number; count: number }): void;
+  (e: 'ai-analyze'): void;
 }>();
 
 const isLiked = ref(props.userAction?.like === 1);

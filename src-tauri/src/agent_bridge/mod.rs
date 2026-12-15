@@ -10,6 +10,7 @@ mod guide;
 mod http;
 mod mcp;
 mod ops;
+mod tools;
 // Task 2 接入写闸门后即可移除这里的 allow；当前只有测试与后续任务会用到这些参数模型。
 #[cfg_attr(not(test), allow(dead_code))]
 mod write;
@@ -26,6 +27,7 @@ use tokio::sync::watch;
 
 pub use config::{AgentBridgeConfig, AgentBridgePreferences, AgentBridgeScope, AgentBridgeTransport, AgentBridgeWriteMode};
 pub use http::{BridgeCtx, Limits};
+pub(crate) use http::ApiError;
 
 use audit::AuditSink;
 
@@ -34,6 +36,7 @@ pub struct AgentBridgeRuntime {
     running: Arc<Mutex<Option<RunningBridge>>>,
     confirm: Arc<write::ConfirmBroker>,
     dedupe: Arc<write::WriteDedupe>,
+    limits: Arc<Limits>,
 }
 
 struct RunningBridge {
@@ -238,7 +241,7 @@ async fn start_with_config(
         state: None,
         config: Arc::new(RwLock::new(config.clone())),
         audit: AuditSink::new(&dir),
-        limits: Limits::new(),
+        limits: Arc::clone(&runtime.limits),
         confirm: Some(Arc::clone(&runtime.confirm)),
         dedupe: Some(Arc::clone(&runtime.dedupe)),
     });
@@ -287,6 +290,58 @@ async fn start_with_config(
     let mut guard = runtime.running.lock().map_err(|_| "Agent 接口状态锁异常".to_string())?;
     *guard = Some(RunningBridge { config, shutdown: Some(shutdown_tx), dir });
     Ok(value)
+}
+
+
+/// 内置 Agent 使用的授权包装（与 MCP 的 Auth 共用同一份授权范围检查）。
+pub(crate) struct AuthHandle {
+    pub scopes: std::collections::BTreeSet<AgentBridgeScope>,
+}
+
+impl AuthHandle {
+    pub(crate) fn new(scopes: std::collections::BTreeSet<AgentBridgeScope>) -> Self {
+        Self { scopes }
+    }
+}
+
+/// 共享工具定义（MCP 与内置 Agent 的唯一事实来源）。
+pub(crate) fn shared_definitions(
+    scopes: &std::collections::BTreeSet<AgentBridgeScope>,
+    exclude: &[&str],
+) -> Vec<(&'static str, &'static str, Value, Option<AgentBridgeScope>)> {
+    tools::definitions_for(scopes, exclude)
+}
+
+/// 进程内执行共享工具：跳过 HTTP/token 层，但保留授权范围、限流、写闸门与审计。
+pub(crate) async fn execute_shared_tool(
+    ctx: &Arc<BridgeCtx>,
+    auth: &AuthHandle,
+    name: &str,
+    args: &Value,
+    label: &str,
+) -> Result<Value, ApiError> {
+    let http_auth = http::Auth { scopes: auth.scopes.clone() };
+    tools::execute_with_audit(ctx, &http_auth, name, args, label).await
+}
+
+/// 为内置 AI Agent 构造进程内 BridgeCtx：直接复用 MCP/REST 同一套工具表、限流桶、
+/// 写操作闸门（含同一确认通道与审计文件），不经过本机 HTTP 回环。
+pub(crate) fn embedded_ctx(
+    app: AppHandle,
+    runtime: &AgentBridgeRuntime,
+    config: AgentBridgeConfig,
+) -> Result<Arc<BridgeCtx>, String> {
+    let dir = app.path().app_data_dir().map_err(|error| format!("无法获取应用数据目录: {error}"))?;
+    std::fs::create_dir_all(&dir).map_err(|error| format!("无法创建应用数据目录: {error}"))?;
+    Ok(Arc::new(BridgeCtx {
+        app: Some(app),
+        state: None,
+        config: Arc::new(RwLock::new(config)),
+        audit: AuditSink::new(&dir),
+        limits: Arc::clone(&runtime.limits),
+        confirm: Some(Arc::clone(&runtime.confirm)),
+        dedupe: Some(Arc::clone(&runtime.dedupe)),
+    }))
 }
 
 /// 优先占用固定端口，被占用时回退到系统随机端口，避免多开或端口冲突导致开启失败。

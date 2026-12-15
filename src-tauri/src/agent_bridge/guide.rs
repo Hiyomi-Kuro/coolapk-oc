@@ -3,7 +3,7 @@
 //! 文本完全来自当前运行中的配置与 MCP 工具表，避免说明与实现漂移。
 
 use super::config::{AgentBridgeConfig, AgentBridgeScope, AgentBridgeTransport, AgentBridgeWriteMode};
-use super::mcp;
+use super::tools;
 
 fn scope_label(scope: AgentBridgeScope) -> &'static str {
     match scope {
@@ -42,7 +42,7 @@ pub fn usage_guide(config: &AgentBridgeConfig) -> String {
         .filter(|scope| scopes.contains(scope))
         .map(scope_label)
         .collect();
-    let available: Vec<(&str, &str, Option<AgentBridgeScope>)> = mcp::tool_catalog()
+    let available: Vec<(&str, &str, Option<AgentBridgeScope>)> = tools::tool_catalog()
         .filter(|(_, _, scope)| scope.is_none_or(|scope| scopes.contains(&scope)))
         .collect();
     let mcp_endpoint = config.mcp_endpoint();

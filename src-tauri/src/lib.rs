@@ -1,5 +1,6 @@
 #![cfg(feature = "native")]
 
+pub mod ai;
 pub mod agent_bridge;
 pub mod coolapk;
 pub mod diagnostics;
@@ -1189,8 +1190,10 @@ pub fn run() {
         .manage(state)
         .manage(crate::coolapk::commands::DesktopWebAccess::default())
         .manage(agent_bridge::AgentBridgeRuntime::default())
+        .manage(ai::commands::AiState::default())
         .setup(|app| {
             diagnostics::begin_session(app.handle());
+            ai::commands::initialize_ai(app.handle());
             #[cfg(target_os = "android")]
             coolapk::android_notifications::initialize_inline_replies(app.state::<AppState>().client.clone());
             #[cfg(target_os = "linux")]
@@ -1872,6 +1875,84 @@ pub fn run() {
             agent_bridge::agent_bridge_set_mcp,
             agent_bridge::agent_bridge_confirm_result,
             agent_bridge::agent_bridge_usage_guide,
+            ai::commands::ai_get_settings,
+            ai::commands::ai_save_settings,
+            ai::commands::ai_set_secret,
+            ai::commands::ai_get_secret_status,
+            ai::commands::ai_list_models,
+            ai::commands::ai_test_connection,
+            ai::commands::ai_test_embedding,
+            ai::commands::ai_get_usage,
+            ai::commands::ai_list_conversations,
+            ai::commands::ai_get_conversation,
+            ai::commands::ai_rename_conversation,
+            ai::commands::ai_delete_conversation,
+            ai::commands::ai_export_conversation_markdown,
+            ai::commands::ai_start_chat,
+            ai::commands::ai_start_smart_search,
+            ai::commands::ai_start_feed_analysis,
+            ai::commands::ai_generate_creation,
+            ai::commands::ai_start_product_research,
+            ai::commands::ai_start_knowledge_qa,
+            ai::commands::ai_knowledge_ask,
+            ai::commands::ai_start_report_followup,
+            ai::commands::ai_cancel_task,
+            ai::commands::ai_cancel_all_tasks,
+            ai::commands::ai_list_tasks,
+            ai::commands::ai_list_tool_calls,
+            ai::commands::ai_get_analysis_cache,
+            ai::commands::ai_list_buttons,
+            ai::commands::ai_save_button,
+            ai::commands::ai_delete_button,
+            ai::commands::ai_reorder_buttons,
+            ai::commands::ai_export_buttons,
+            ai::commands::ai_import_buttons,
+            ai::commands::ai_knowledge_save,
+            ai::commands::ai_knowledge_list,
+            ai::commands::ai_knowledge_get,
+            ai::commands::ai_knowledge_update,
+            ai::commands::ai_knowledge_delete,
+            ai::commands::ai_knowledge_categories,
+            ai::commands::ai_knowledge_rename_category,
+            ai::commands::ai_knowledge_delete_category,
+            ai::commands::ai_knowledge_import_favorites,
+            ai::commands::ai_knowledge_import_markdown,
+            ai::commands::ai_knowledge_reindex_all,
+            ai::commands::ai_knowledge_build_embeddings,
+            ai::commands::ai_knowledge_clear_embeddings,
+            ai::commands::ai_knowledge_embedding_status,
+            ai::commands::ai_knowledge_search,
+            ai::commands::ai_obsidian_export,
+            ai::commands::ai_obsidian_export_markdown,
+            ai::commands::ai_save_report,
+            ai::commands::ai_list_reports,
+            ai::commands::ai_get_report,
+            ai::commands::ai_delete_report,
+            ai::commands::ai_export_report_markdown,
+            ai::commands::ai_list_trackers,
+            ai::commands::ai_save_tracker,
+            ai::commands::ai_delete_tracker,
+            ai::commands::ai_toggle_tracker,
+            ai::commands::ai_run_tracker_now,
+            ai::commands::ai_scheduler_tick,
+            ai::commands::ai_scheduler_status,
+            ai::commands::ai_list_tracker_runs,
+            ai::commands::ai_list_notifications,
+            ai::commands::ai_unread_notification_count,
+            ai::commands::ai_mark_notification_read,
+            ai::commands::ai_delete_notification,
+            ai::commands::ai_clear_notifications,
+            ai::commands::ai_get_feed,
+            ai::commands::ai_refresh_feed,
+            ai::commands::ai_feed_action,
+            ai::commands::ai_list_interests,
+            ai::commands::ai_save_interest,
+            ai::commands::ai_delete_interest,
+            ai::commands::ai_get_call_history,
+            ai::commands::ai_clear_call_history,
+            ai::commands::ai_clear_history,
+            ai::commands::ai_clear_knowledge,
+            ai::commands::ai_suggest_title,
         ])
         .build(context)
         .expect("error while building tauri application")

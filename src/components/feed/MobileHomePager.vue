@@ -3,12 +3,19 @@
     <div class="home-main-column">
     <Teleport :to="homeToolbarTarget || undefined" :disabled="!joinedToolbar">
     <div class="home-toolbar" :class="{ 'is-mobile-toolbar': mobile, 'is-detached-mobile-toolbar': keepHomeHeaderSpace && !joinedToolbar }">
-    <FeedTabs ref="tabBar" :class="{ 'mobile-section-tabs': mobile }" :active-key="activeKey" :tabs="tabs" :manager-tabs="serverTabs" :swipe-progress="mobile ? activeIndex : undefined" :active-sub-tab-key="activePanel?.activeFollowSubChannelKey || ''" @update:active-key="select" @select-sub-tab="selectSubTab" />
-    <FeedLayoutToggle v-if="!mobile" v-model="settings.settings.feedLayout" />
+    <template v-if="!aiFeedMode">
+      <FeedTabs ref="tabBar" :class="{ 'mobile-section-tabs': mobile }" :active-key="activeKey" :tabs="tabs" :manager-tabs="serverTabs" :swipe-progress="mobile ? activeIndex : undefined" :active-sub-tab-key="activePanel?.activeFollowSubChannelKey || ''" @update:active-key="select" @select-sub-tab="selectSubTab" />
+      <FeedLayoutToggle v-if="!mobile" v-model="settings.settings.feedLayout" />
+    </template>
+    <div v-else class="home-ai-feed-title"><i class="fas fa-wand-magic-sparkles"></i><span>AI 信息流</span></div>
+    <button type="button" class="home-ai-feed-toggle" :class="{ 'is-active': aiFeedMode }" :title="aiFeedMode ? '返回原版酷安信息流' : '切换到 AI 信息流'" :aria-pressed="aiFeedMode" @click="aiFeedMode = !aiFeedMode">
+      <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span>{{ aiFeedMode ? '返回酷安' : 'AI 信息流' }}</span>
+    </button>
     </div>
     </Teleport>
-    <div v-if="error" class="pager-warning" role="status"><span>{{ error }}</span><button type="button" @click="loadTabs">重试</button></div>
-    <div v-if="!tabs.length" class="pager-state">正在加载栏目…</div>
+    <div v-if="!aiFeedMode && error" class="pager-warning" role="status"><span>{{ error }}</span><button type="button" @click="loadTabs">重试</button></div>
+    <div v-if="!aiFeedMode && !tabs.length" class="pager-state">正在加载栏目…</div>
+    <div v-if="aiFeedMode" class="home-ai-feed-host"><AiFeedPanel embedded /></div>
     <div v-else ref="viewport" class="pager-viewport" @pointerdown="startDrag" @touchmove="preventSwipeScroll" @click.capture="blockSwipeClick" @wheel="wheel">
       <div ref="track" class="pager-track">
         <section v-for="(tab, index) in tabs" :key="getHomeTabKey(tab)" class="pager-page" :style="{ left: `${index * 100}%` }" :inert="index !== activeIndex || undefined" :aria-hidden="index !== activeIndex" :data-tab-key="getHomeTabKey(tab)">
@@ -17,11 +24,11 @@
       </div>
     </div>
     </div>
-    <RightSidebar v-if="sidebarMounted && (settings.settings.showHomeHotNews || settings.settings.showHomeMonthlyRank || settings.settings.showHomeHotTopics)" v-show="!mobile && !desktopCommentsOpen" :show-hot-news="settings.settings.showHomeHotNews" :show-monthly-rank="settings.settings.showHomeMonthlyRank" :show-hot-topics="settings.settings.showHomeHotTopics" />
+    <RightSidebar v-if="sidebarMounted && !aiFeedMode && (settings.settings.showHomeHotNews || settings.settings.showHomeMonthlyRank || settings.settings.showHomeHotTopics)" v-show="!mobile && !desktopCommentsOpen" :show-hot-news="settings.settings.showHomeHotNews" :show-monthly-rank="settings.settings.showHomeMonthlyRank" :show-hot-topics="settings.settings.showHomeHotTopics" />
   </div>
 </template>
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, onUnmounted, onActivated, onDeactivated, provide, reactive, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, inject, nextTick, onMounted, onUnmounted, onActivated, onDeactivated, provide, reactive, ref, watch } from 'vue';
 import FeedTabs from './FeedTabs.vue';
 import FeedLayoutToggle from './FeedLayoutToggle.vue';
 import RightSidebar from '../layout/RightSidebar.vue';
@@ -52,6 +59,8 @@ const sidebarMounted = ref(!props.mobile && !isWebBuild);
 function mountDesktopSidebar() {
   if (!props.mobile) sidebarMounted.value = true;
 }
+const AiFeedPanel = defineAsyncComponent(() => import('../ai/AiFeedPanel.vue'));
+const aiFeedMode = ref(false);
 const settings = useSettingsStore();
 const serverTabs = ref<ConfigPageTab[]>([]), activeKey = ref(''), error = ref('');
 const viewport = ref<HTMLElement | null>(null), track = ref<HTMLElement | null>(null);
@@ -327,4 +336,15 @@ onUnmounted(() => { unbind(); stopObservingResize?.(); });
 .pager-page[aria-hidden="true"] :deep(*),
 .pager-page[aria-hidden="true"] :deep(*::before),
 .pager-page[aria-hidden="true"] :deep(*::after) { animation-play-state: paused !important; }
+
+.home-ai-feed-toggle { display: inline-flex; align-items: center; gap: 5px; border: 1px solid color-mix(in srgb, var(--brand-primary) 35%, var(--border-light)); background: var(--brand-soft); color: var(--brand-primary); border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
+.home-ai-feed-toggle.is-active { background: var(--brand-primary); color: #fff; border-color: var(--brand-primary); }
+.home-ai-feed-title { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--text-primary); padding: 0 4px; white-space: nowrap; }
+.home-ai-feed-host { flex: 1; min-height: 0; min-width: 0; overflow: hidden; padding: 0 12px 12px; box-sizing: border-box; display: flex; }
+.home-ai-feed-host > :deep(*) { flex: 1; min-width: 0; }
+@media (max-width: 720px) {
+  .home-ai-feed-host { padding: 0 4px 6px; }
+  .home-ai-feed-toggle span { display: none; }
+  .home-ai-feed-toggle { padding: 6px 8px; }
+}
 </style>

@@ -74,6 +74,8 @@ const StartupSettingsPage = () => import('../pages/settings/StartupSettingsPage.
 const DeviceSettingsPage = () => import('../pages/settings/DeviceSettingsPage.vue');
 const DiagnosticsSettingsPage = () => import('../pages/settings/DiagnosticsSettingsPage.vue');
 const AgentSettingsPage = () => import('../pages/settings/AgentSettingsPage.vue');
+const AiSettingsPage = () => import('../pages/settings/AiSettingsPage.vue');
+const AiWorkspacePage = () => import('../pages/AiWorkspacePage.vue');
 import { getRouteScrollKey, restoreRouteScrollPosition, routeNavigationIsHistory, saveRouteScrollPosition } from '../utils/routeScroll';
 import { logDiagnostic, setDiagnosticPage, summarizeDiagnosticError } from '../utils/diagnosticLogger';
 
@@ -81,6 +83,7 @@ const AuthCallbackView = () => import('../pages/AuthCallbackView.vue');
 
 const routes = [
   { path: '/', name: 'Home', component: HomePage },
+  { path: '/ai', name: 'AiWorkspace', component: AiWorkspacePage, meta: { title: 'Coolapk AI 工作台' } },
   isWebDemo
     ? { path: '/auth_callback', name: 'AuthCallback', redirect: '/' }
     : { path: '/auth_callback', name: 'AuthCallback', component: AuthCallbackView },
@@ -173,6 +176,7 @@ const routes = [
       { path: 'startup', component: StartupSettingsPage },
       { path: 'device', component: DeviceSettingsPage },
       { path: 'agent', component: AgentSettingsPage },
+      { path: 'ai', component: AiSettingsPage },
       { path: 'diagnostics', component: DiagnosticsSettingsPage, props: (route: import('vue-router').RouteLocationNormalized) => ({ reportUrl: String(route.query.report || '') }) },
       { path: 'about', component: AboutSettingsPage },
     ]

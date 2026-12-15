@@ -177,6 +177,15 @@ function navigateTo(path: string) {
 // 常用入口也保留合并前分类条目的搜索词，避免服务去重后丢失匹配。
 const featuredItems = ([
   {
+    id: 'ai-workspace',
+    title: 'AI 工作台',
+    shortDesc: 'Coolapk AI',
+    desc: 'AI 对话、动态分析、智能搜索、个人知识库与产品研究',
+    icon: 'fas fa-wand-magic-sparkles',
+    path: '/ai',
+    tags: ['AI', '对话', '智能搜索', '知识库', '创作', '研究', 'Coolapk AI'],
+  },
+  {
     id: 'apps',
     title: '应用',
     shortDesc: '应用中心',

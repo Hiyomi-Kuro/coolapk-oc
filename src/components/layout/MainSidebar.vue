@@ -32,6 +32,19 @@
             <span v-if="showLabels" class="nav-label">{{ item.label }}</span>
           </router-link>
 
+          <router-link
+            to="/ai"
+            class="nav-item ai-workspace-nav"
+            :class="{ 'is-active': route.path === '/ai' || route.path.startsWith('/ai/') }"
+            title="Coolapk AI 工作台"
+            :aria-label="showLabels ? undefined : 'AI 工作台'"
+            @click="handleNavSelection"
+          >
+            <span class="nav-icon ai-workspace-nav-icon" aria-hidden="true"><i class="fas fa-wand-magic-sparkles"></i></span>
+            <span v-if="showLabels" class="nav-label">AI 工作台</span>
+            <span v-if="aiUnread > 0" class="nav-badge" :class="{ 'is-wide': aiUnread > 9 }">{{ aiUnread > 99 ? '99+' : aiUnread }}</span>
+          </router-link>
+
           <button
             v-if="webDesktopNavigation"
             type="button"
@@ -191,7 +204,7 @@ import OfficialNavIcon from './OfficialNavIcon.vue';
 import SidebarNavIcon from './SidebarNavIcon.vue';
 import AppAvatar from '../common/AppAvatar.vue';
 import type { SidebarPreview } from './sidebarPreview';
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useSettingsStore } from '../../stores/settings';
 import { useAuthStore } from '../../stores/auth';
@@ -201,6 +214,7 @@ import { useDownloadStore } from '../../stores/downloads';
 import { triggerSidebarTransition } from '../../utils/routeTransition';
 import { activateRootTab } from '../../utils/homeTab';
 import { useMobileLayout } from '../../composables/useOfficialMobileFeedDetail';
+import { getAiUnreadCount, onAiUnreadChange } from '../../api/ai';
 
 const mobileLayout = useMobileLayout();
 
@@ -210,6 +224,10 @@ const settingsStore = useSettingsStore();
 const authStore = useAuthStore();
 const appStore = useAppStore();
 const accountLabel = computed(() => authStore.isWebDemo || authStore.isLoggedIn ? '资料' : '登录');
+const aiUnread = ref(getAiUnreadCount());
+let stopAiUnread: (() => void) | null = null;
+onMounted(() => { stopAiUnread = onAiUnreadChange((count) => { aiUnread.value = count; }); });
+onUnmounted(() => { stopAiUnread?.(); });
 
 function openAccount(event: MouseEvent) {
   if (event.detail === 0 || authStore.isWebDemo) {
@@ -757,4 +775,7 @@ function getNavTitle(item: { key: string; label: string }): string {
     touch-action: manipulation;
   }
 }
+
+.ai-workspace-nav-icon { color: var(--brand-primary); font-size: 15px; }
+.ai-workspace-nav.is-active .ai-workspace-nav-icon { color: inherit; }
 </style>

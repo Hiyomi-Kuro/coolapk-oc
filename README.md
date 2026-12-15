@@ -16,6 +16,23 @@
 > [!IMPORTANT]
 > 本项目是社区维护的非官方客户端，与酷安官方及深圳酷安网络科技有限公司无隶属、授权或合作关系。酷安名称、Logo 和相关商标归其权利人所有。
 
+## 🤖 Coolapk AI
+
+本仓库已升级为 **Coolapk AI**：在保留原有酷安客户端功能与 Agent Bridge/MCP 的基础上，内嵌 AI 工作台，而不是简单叠加聊天窗口。
+
+- **AI 对话**：流式输出、Markdown/代码块、多会话、停止/重试/重新生成、导出 Markdown，Agent 工具调用步骤实时可见。
+- **动态 AI 分析**：动态卡片与详情页 12 个默认可编辑按钮（总结、评论观点聚类、情绪分析、争议焦点、事实性主张提取、深度研究等）。
+- **自定义 AI 按钮**：任意数量按钮，自定义图标、系统/用户 Prompt、输出格式、适用页面、模型、工具、评论区/知识库开关，支持排序、启停、导入导出。
+- **AI 智能搜索 / 创作中心**：自然语言多轮检索带原始链接；多模式草稿生成，仅生成草稿、手动确认发布。
+- **个人知识库与 RAG**：SQLite FTS5 + 可选独立 Embedding 混合检索、知识库问答附来源、Obsidian Vault 导出。
+- **产品研究与报告中心**：多产品口碑/竞品对比、采集时间与样本说明、研究报告保存/编辑/追问/资料关联/导出。
+- **智能追踪**：用户/话题/产品/关键词追踪、去重、每日摘要、验证码暂停、通知中心、后台调度与 AI 信息流（可在首页原版/AI 信息流间切换）。
+
+配置入口：**设置 → AI 设置**。模型服务默认使用 OpenCode Go 官方推理网关（`https://opencode.ai/inference/go`），API Key 通过系统安全存储/受保护文件保存，默认只读且复用 Agent Bridge 写操作闸门。
+
+详细设计与限制见 `docs/ai-architecture.md`、`docs/ai-api-integration.md`、`docs/ai-security.md`、`docs/ai-development-roadmap.md`。
+
+
 ## 📥 下载与安装
 
 桌面端和移动端的安装包可从 [👉 GitHub Releases](https://github.com/coolapk-desktop/coolapk-desktop/releases) 获取。也可以直接[体验 Web 演示版](https://coolapk-desktop-latest.onrender.com/)。
