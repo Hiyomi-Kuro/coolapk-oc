@@ -205,6 +205,17 @@ function ensureAndroidProject() {
   if (normalizedGradle.includes(unconditionalKeepSymbols)) {
     buildGradle = normalizedGradle.replace(unconditionalKeepSymbols, debugOnlyKeepSymbols);
   }
+  // 固定 debug 签名：始终使用仓库内同一把 debug 密钥签名，保证后续 debug 版本可直接覆盖安装。
+  const debugSigningMarker = '// coolapk-fixed-debug-signing';
+  if (!buildGradle.includes(debugSigningMarker)) {
+    const debugKeystoreSource = join(root, 'src-tauri', 'android', 'debug.keystore');
+    if (!existsSync(debugKeystoreSource)) throw new Error('缺少 src-tauri/android/debug.keystore，无法固定 debug 签名');
+    copyFileSync(debugKeystoreSource, join(androidDir, 'debug.keystore'));
+    buildGradle = buildGradle.replace(
+      '    buildTypes {',
+      `    ${debugSigningMarker}\n    signingConfigs {\n        getByName("debug") {\n            storeFile = rootProject.file("debug.keystore")\n            storePassword = "android"\n            keyAlias = "androiddebugkey"\n            keyPassword = "android"\n        }\n    }\n    buildTypes {`,
+    );
+  }
   writeFileSync(appBuildGradle, buildGradle, 'utf8');
 
   const loginActivityMarker = 'android:name=".LoginActivity"';

@@ -69,14 +69,6 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --no-audit --no-fund
 
-      # 固定 debug 签名：后续每次构建都用同一把 debug 密钥签名，
-      # 使新安装包可以直接覆盖安装旧版本。密钥库为公开的 debug 密钥（口令 android）。
-      - name: Restore fixed debug signing keystore
-        run: |
-          mkdir -p "$HOME/.android"
-          cp .github/debug.keystore "$HOME/.android/debug.keystore"
-          chmod 600 "$HOME/.android/debug.keystore"
-
       - name: Build app-debug.apk
         run: npm run android:build -- --debug --target aarch64 --apk --ci
 
@@ -100,7 +92,7 @@ jobs:
             echo "未找到 apksigner 或 aapt" >&2
             exit 1
           fi
-          cert_sha256="$("$apksigner" verify --print-certs app-debug.apk | sed -n 's/^.*certificate SHA-256 digest: //p' | head -n 1)"
+          cert_sha256="$("$apksigner" verify --print-certs app-debug.apk | tee /dev/stderr | sed -n 's/^.*certificate SHA-256 digest: //p' | head -n 1)"
           echo "APK signer SHA-256: $cert_sha256"
           expected_sha256="bd9b290c0aff9f6647ed3fd815feb93c58206dbd6348a6be822d1fd90e7da063"
           if [ "$cert_sha256" != "$expected_sha256" ]; then
