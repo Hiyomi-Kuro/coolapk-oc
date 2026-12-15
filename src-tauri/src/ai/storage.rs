@@ -982,9 +982,10 @@ impl Store {
         )
         .map_err(db_err)?;
         let rowid = tx.last_insert_rowid();
+        let fts_tags = if category.trim().is_empty() { tags.join(" ") } else { format!("{} {}", tags.join(" "), category.trim()) };
         tx.execute(
             "INSERT INTO knowledge_fts(rowid, content, title, tags) VALUES (?1, ?2, ?3, ?4)",
-            params![rowid, content, title, tags.join(" ")],
+            params![rowid, content, title, fts_tags],
         )
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;

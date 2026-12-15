@@ -363,7 +363,15 @@ pub fn render_page_context(context: &Value) -> String {
     if sections.is_empty() {
         String::new()
     } else {
-        wrap_untrusted("PAGE_CONTEXT", &sections.join("\n\n"))
+        let joined = sections.join("\n\n");
+        let capped: String = if joined.chars().count() > 12_000 {
+            let mut cut: String = joined.chars().take(12_000).collect();
+            cut.push_str("\n…[页面上下文过长，已截断]");
+            cut
+        } else {
+            joined
+        };
+        wrap_untrusted("PAGE_CONTEXT", &capped)
     }
 }
 

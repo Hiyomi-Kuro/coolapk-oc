@@ -62,8 +62,13 @@
       <div v-if="showCategoryManager" class="ai-category-manager">
         <div v-for="cat in categories" :key="cat.category" class="category-row">
           <span>{{ cat.category || '未分类' }}（{{ cat.count }}）</span>
-          <template v-if="cat.category">
-            <button type="button" class="ai-mini-btn" @click="renameCategory(cat.category)"><i class="fas fa-pen"></i> 重命名</button>
+          <template v-if="cat.category && categoryRenameFrom === cat.category">
+            <input v-model="categoryRenameTo" class="ai-text-input" placeholder="新的分类名称" @keydown.enter.prevent="applyRenameCategory" @keydown.esc.prevent="cancelRenameCategory" />
+            <button type="button" class="ai-mini-btn" @click="applyRenameCategory">保存</button>
+            <button type="button" class="ai-mini-btn" @click="cancelRenameCategory">取消</button>
+          </template>
+          <template v-else-if="cat.category">
+            <button type="button" class="ai-mini-btn" @click="startRenameCategory(cat.category)"><i class="fas fa-pen"></i> 重命名</button>
             <button type="button" class="ai-mini-btn" @click="deleteCategory(cat.category)"><i class="fas fa-trash"></i> 清空分类</button>
           </template>
         </div>
@@ -281,6 +286,8 @@ const downloadImages = ref(false);
 const lastExport = ref<any>(null);
 const showObsidianPanel = ref(false);
 const showCategoryManager = ref(false);
+const categoryRenameFrom = ref('');
+const categoryRenameTo = ref('');
 
 const editorOpen = ref(false);
 const editorId = ref('');
@@ -545,12 +552,23 @@ async function exportObsidian(force = false) {
   }
 }
 
-async function renameCategory(from: string) {
-  const to = window.prompt('新的分类名称', from)?.trim();
-  if (!to || to === from) return;
+function startRenameCategory(category: string) {
+  categoryRenameFrom.value = category;
+  categoryRenameTo.value = category;
+}
+function cancelRenameCategory() {
+  categoryRenameFrom.value = '';
+  categoryRenameTo.value = '';
+}
+async function applyRenameCategory() {
+  const from = categoryRenameFrom.value;
+  const to = categoryRenameTo.value.trim();
+  if (!from) return;
+  if (!to) { showToast('分类名不能为空', 'error'); return; }
   try {
-    await AiApi.renameCategory(from, to);
+    if (to !== from) await AiApi.renameCategory(from, to);
     showToast('分类已重命名', 'success');
+    cancelRenameCategory();
     await loadItems();
   } catch (err) {
     showToast(normalizeAiError(err), 'error');

@@ -706,7 +706,7 @@ pub async fn refresh_ai_feed(
     let mut candidates: HashMap<String, Candidate> = HashMap::new();
     let mut sources_errors: Vec<String> = Vec::new();
     let mut tool_calls = 0usize;
-    let max_source_calls = 7usize;
+    let max_source_calls = 8usize;
 
     let mut add_feeds = |result: &Value, source: &'static str, base_score: f64, matched: Option<String>, candidates: &mut HashMap<String, Candidate>| {
         for feed in extract_items(result) {
@@ -739,6 +739,15 @@ pub async fn refresh_ai_feed(
         match executor.execute("coolapk_latest_feeds", json!({ "page": 1 })).await {
             Ok(outcome) => add_feeds(&outcome.data, "latest", 0.35, None, &mut candidates),
             Err(error) => sources_errors.push(format!("最新快讯：{error}")),
+        }
+    }
+
+    // 收藏内容：作为用户兴趣信号与候选来源（未登录或接口失败时忽略，不阻塞信息流）
+    if settings.feed_include_following && tool_calls < max_source_calls {
+        tool_calls += 1;
+        match executor.execute("coolapk_favorites", json!({ "favType": "feed", "page": 1 })).await {
+            Ok(outcome) => add_feeds(&outcome.data, "favorites", 0.36, Some("收藏内容".to_string()), &mut candidates),
+            Err(error) => sources_errors.push(format!("收藏：{error}")),
         }
     }
 
@@ -879,6 +888,7 @@ pub async fn refresh_ai_feed(
                     "product" => "来自你追踪的数码产品",
                     "latest" => "最新快讯内容",
                     "hot" => "近期社区热门讨论",
+                    "favorites" => "来自你的收藏内容线索",
                     _ => "与你的兴趣检索相关",
                 };
                 let detail = if let Some(interest) = candidate.matched_interest.as_deref() {
