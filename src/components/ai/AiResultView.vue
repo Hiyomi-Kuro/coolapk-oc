@@ -106,9 +106,23 @@ async function copyContent() {
   }
 }
 
-function coolapkFeedIdFromUrl(url: string): string | null {
-  const match = url.match(/coolapk\.com\/(?:feed|mp\/do\?[^#]*\bid=)(\d+)/i) || url.match(/coolapk\.com\/feed\/(\d+)/i);
-  return match ? match[1] : null;
+function coolapkRouteFromUrl(url: string): string | null {
+  // 评论定位链接：/feed/{feedId}/replies/{replyId}
+  const replyPath = url.match(/coolapk\.com\/feed\/(\d+)\/replies\/(\d+)/i);
+  if (replyPath) return `/feed/${replyPath[1]}/replies/${replyPath[2]}`;
+  const match = url.match(/coolapk\.com\/feed\/(\d+)/i) || url.match(/coolapk\.com\/mp\/do\?[^#]*\bid=(\d+)/i);
+  if (!match) return null;
+  let replyId = '';
+  try {
+    const parsed = new URL(url);
+    replyId = parsed.searchParams.get('replyId') || parsed.searchParams.get('rid') || '';
+  } catch {
+    const query = url.split('?')[1] || '';
+    const params = new URLSearchParams(query);
+    replyId = params.get('replyId') || params.get('rid') || '';
+  }
+  if (replyId && /^\d+$/.test(replyId)) return `/feed/${match[1]}?replyId=${replyId}&scrollTo=comments`;
+  return `/feed/${match[1]}`;
 }
 
 function handleContentClick(event: MouseEvent) {
@@ -116,19 +130,19 @@ function handleContentClick(event: MouseEvent) {
   const anchor = target?.closest('a');
   if (!anchor) return;
   const href = anchor.getAttribute('href') || '';
-  const feedId = coolapkFeedIdFromUrl(href);
-  if (feedId) {
+  const route = coolapkRouteFromUrl(href);
+  if (route) {
     event.preventDefault();
     event.stopPropagation();
-    void router.push(`/feed/${feedId}`);
+    void router.push(route);
   }
 }
 
 function handleSourceClick(event: MouseEvent, url: string) {
-  const feedId = coolapkFeedIdFromUrl(url);
-  if (feedId) {
+  const route = coolapkRouteFromUrl(url);
+  if (route) {
     event.preventDefault();
-    void router.push(`/feed/${feedId}`);
+    void router.push(route);
   }
 }
 </script>
