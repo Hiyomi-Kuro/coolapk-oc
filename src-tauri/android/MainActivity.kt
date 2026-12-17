@@ -1,5 +1,6 @@
 package com.coolapk.oc
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ContentUris
 import android.content.ContentValues
@@ -15,6 +16,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.SystemClock
+import android.os.storage.StorageManager
+import android.content.pm.PackageManager
 import android.util.Log
 import android.provider.MediaStore
 import android.provider.Settings
@@ -25,6 +28,7 @@ import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowManager
 import android.view.ViewTreeObserver
+import android.widget.Toast
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
@@ -172,6 +176,15 @@ class MainActivity : TauriActivity() {
         activityResumed = true
         logForeground("resume")
         requestForegroundDraw("resume")
+        // 从“所有文件访问权限”设置页返回：已授权则继续打开目录选择器，未授权则结束等待。
+        if (vaultAwaitingAllFilesAccess) {
+            vaultAwaitingAllFilesAccess = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
+                vaultTreeLauncher.launch(null)
+            } else {
+                vaultDirectoryResult = "error:未授予所有文件访问权限"
+            }
+        }
     }
 
     override fun onPause() {
@@ -340,6 +353,64 @@ class MainActivity : TauriActivity() {
     }
     @Volatile private var pendingSave: File? = null
     @Volatile private var saveResult: String = "pending"
+
+    // Obsidian Vault 目录：Android 没有可用的文件夹选择器实现，改用系统 SAF 目录选择，
+    // 再把 tree URI 映射为本机存储的绝对路径（写入由 Rust 端完成）。
+    @Volatile private var vaultDirectoryResult: String? = null
+    private var vaultAwaitingAllFilesAccess = false
+    private val vaultTreeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        vaultDirectoryResult = if (uri == null) "cancelled" else runCatching { treeUriToFilePath(uri) }
+            .getOrElse { "error:${it.message ?: it.javaClass.simpleName}" }
+    }
+    private val vaultPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vaultTreeLauncher.launch(null)
+        else vaultDirectoryResult = "error:未授予存储权限"
+    }
+
+    private fun treeUriToFilePath(uri: Uri): String {
+        val documentId = DocumentsContract.getTreeDocumentId(uri)
+        val parts = documentId.split(":", limit = 2)
+        require(parts.size == 2) { "请选择本机存储中的目录" }
+        val volume = parts[0]
+        val relative = parts[1]
+        val base = if (volume.equals("primary", true)) {
+            Environment.getExternalStorageDirectory()
+        } else {
+            getSystemService(StorageManager::class.java)?.storageVolumes
+                ?.firstOrNull { it.uuid.equals(volume, true) }?.directory
+        }
+        requireNotNull(base) { "仅支持本机存储目录" }
+        return File(base, relative).absolutePath
+    }
+
+    @Keep
+    fun requestVaultDirectory(@Suppress("UNUSED_PARAMETER") unused: String): String = try {
+        vaultDirectoryResult = null
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager() -> {
+                vaultAwaitingAllFilesAccess = true
+                Toast.makeText(this, "请开启“所有文件访问权限”，返回后继续选择目录", Toast.LENGTH_LONG).show()
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+                "permission_required"
+            }
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED -> {
+                vaultPermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                "pending"
+            }
+            else -> {
+                vaultTreeLauncher.launch(null)
+                "pending"
+            }
+        }
+    } catch (error: Exception) { "error:${error.message ?: error.javaClass.simpleName}" }
+
+    @Keep
+    fun takeVaultDirectoryResult(@Suppress("UNUSED_PARAMETER") unused: String): String = vaultDirectoryResult ?: "pending"
 
     private fun rememberPublishedApk(file: File, uri: Uri) {
         if (file.extension.lowercase() !in listOf("apk", "xapk", "apks")) return

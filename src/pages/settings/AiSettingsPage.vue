@@ -291,6 +291,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
 import AppButton from '../../components/common/AppButton.vue';
 import AppSwitch from '../../components/common/AppSwitch.vue';
 import { AiApi, isAiBackendAvailable, normalizeAiError } from '../../api/ai';
@@ -348,6 +349,7 @@ const taskModelOptions = [
   { key: 'digest', label: '每日摘要' },
 ];
 
+const isAndroid = /android/i.test(navigator.userAgent);
 const settings = reactive<AiSettings>({ ...defaultSettings, taskModels: {}, writeScopes: ['read'] });
 const loaded = ref(false);
 const loadError = ref('');
@@ -623,8 +625,17 @@ async function clearEmbeddings() {
 
 async function chooseVault() {
   try {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const selected = await open({ directory: true, multiple: false, title: '选择 Obsidian Vault 目录' });
+    // Android 的 dialog 插件不支持文件夹选择器，改走系统 SAF 目录选择。
+    const selected = isAndroid
+      ? await invoke<string>('pick_vault_directory')
+      : await (async () => {
+          const { open } = await import('@tauri-apps/plugin-dialog');
+          return await open({ directory: true, multiple: false, title: '选择 Obsidian Vault 目录' });
+        })();
+    if (selected === 'permission_required') {
+      showToast('请开启“所有文件访问权限”，返回应用后会自动打开目录选择器', 'info', 6000);
+      return;
+    }
     if (typeof selected === 'string' && selected.trim()) {
       settings.vaultPath = selected;
       dirty.value = true;

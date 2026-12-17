@@ -849,6 +849,42 @@ pub fn get_download_directory(app: tauri::AppHandle, dir: Option<String>) -> Res
     Ok(user_save_dir(&app, dir.as_deref())?.to_string_lossy().to_string())
 }
 
+/// Android 的 dialog 插件没有实现文件夹选择器：改用系统 SAF 目录选择，
+/// 返回映射后的本机绝对路径；空字符串表示用户取消，
+/// `permission_required` 表示需要先在系统设置中授予“所有文件访问权限”。
+#[tauri::command]
+pub async fn pick_vault_directory(app: tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        let status = call_android_update_method(&app, "requestVaultDirectory", String::new()).await?;
+        match status.as_str() {
+            // 用户正在系统设置页授权；授权返回后 Kotlin 端会自动打开目录选择器。
+            "permission_required" | "pending" => {}
+            value if value.starts_with("error:") => return Err(value.trim_start_matches("error:").to_string()),
+            value => return Err(format!("Android 目录选择器返回未知结果：{value}")),
+        }
+        let started = std::time::Instant::now();
+        loop {
+            if started.elapsed() > std::time::Duration::from_secs(600) {
+                return Err("等待目录选择超时".to_string());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let result = call_android_update_method(&app, "takeVaultDirectoryResult", String::new()).await?;
+            match result.as_str() {
+                "pending" => continue,
+                "cancelled" => return Ok(String::new()),
+                value if value.starts_with("error:") => return Err(value.trim_start_matches("error:").to_string()),
+                value => return Ok(value.to_string()),
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("当前平台使用系统目录选择对话框".to_string())
+    }
+}
+
 /// 通用下载不限制文件格式，完成前仅写临时文件，失败时清理半成品。
 #[tauri::command]
 pub async fn save_file(state: State<'_, AppState>, app: tauri::AppHandle, url: String, dir: Option<String>, cached_data_url: Option<String>, cache_dir: Option<String>, cache_ttl_days: Option<u64>) -> Result<String, String> {

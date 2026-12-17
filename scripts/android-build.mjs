@@ -224,6 +224,15 @@ function ensureAndroidProject() {
     const tag = `<uses-permission android:name="android.permission.${permission}" />`;
     if (!manifest.includes(tag)) manifest = manifest.replace('</manifest>', `    ${tag}\n</manifest>`);
   }
+  // Obsidian Vault 目录需要写入共享存储：Android 11+ 使用“所有文件访问权限”，
+  // Android 10 及以下沿用传统存储权限。
+  for (const tag of [
+    '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
+    '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
+  ]) {
+    if (!manifest.includes(tag)) manifest = manifest.replace('</manifest>', `    ${tag}\n</manifest>`);
+  }
+  manifest = setAndroidApplicationAttribute(manifest, 'android:requestLegacyExternalStorage', 'true');
   if (!manifest.includes('android:name=".BackgroundNotificationService"')) {
     manifest = manifest.replace('</application>', '    <service android:name=".BackgroundNotificationService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>');
   }
