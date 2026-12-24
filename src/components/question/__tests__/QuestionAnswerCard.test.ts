@@ -13,7 +13,7 @@ vi.mock('vue-router', async (importOriginal) => {
   return { ...actual, useRouter: () => ({ push: navigation.push }) };
 });
 
-const favorites = vi.hoisted(() => ({ setFeedCloudFavorite: vi.fn(), updateFeedCloudCollections: vi.fn(), getFeedCollectionOptions: vi.fn() }));
+const favorites = vi.hoisted(() => ({ setFeedCloudFavorite: vi.fn(), updateFeedCloudCollections: vi.fn(), getFeedCollectionOptions: vi.fn(), openUrl: vi.fn() }));
 
 vi.mock('../../../api/coolapk', () => ({
   CoolapkTauriAPI: {
@@ -21,6 +21,7 @@ vi.mock('../../../api/coolapk', () => ({
     setFeedCloudFavorite: favorites.setFeedCloudFavorite,
     updateFeedCloudCollections: favorites.updateFeedCloudCollections,
     getFeedCollectionOptions: favorites.getFeedCollectionOptions,
+    openUrl: favorites.openUrl,
   },
 }));
 
@@ -281,5 +282,52 @@ describe('问答回答卡', () => {
 
     expect(wrapper.find('.answer-reply-summary').exists()).toBe(false);
     expect(wrapper.find('.question-related-card').exists()).toBe(false);
+  });
+
+  it('图文回答在详情中按原文顺序渲染图文正文与外链卡片', async () => {
+    const wrapper = mount(QuestionAnswerCard, {
+      props: {
+        detailMode: true,
+        answer: {
+          id: 'answer-article',
+          username: '回答用户',
+          feedType: 'feedArticle',
+          is_html_article: 1,
+          message: '简介',
+          message_raw_output: JSON.stringify([
+            { type: 'text', message: '第一段回答' },
+            { type: 'image', url: 'https://img.example/1.jpg', description: '' },
+            { type: 'shareUrl', title: '夸克网盘分享', subTitle: '', url: 'https://pan.quark.cn/s/abc', logo: '' },
+            { type: 'text', message: '提取码：1234' },
+          ]),
+        },
+      },
+      global: {
+        plugins: [createPinia()],
+        stubs: {
+          FeedHeader: true,
+          FeedContent: true,
+          FeedVideoCard: true,
+          FeedImageGrid: true,
+          VoteCard: true,
+          AppImage: true,
+          FeedActionBar: true,
+          FeedCommentSection: true,
+          ForwardDialog: true,
+          FeedInteractionListDialog: true,
+          FeedCollectionPickerDialog: true,
+        },
+      },
+    });
+    try {
+      expect(wrapper.find('.feed-article-body').exists()).toBe(true);
+      const link = wrapper.get('.shared-link-card');
+      expect(link.attributes('href')).toBe('https://pan.quark.cn/s/abc');
+      expect(link.get('.shared-link-title').text()).toBe('夸克网盘分享');
+      const bodyChildren = Array.from(wrapper.get('.feed-article-body').element.children);
+      expect(bodyChildren[bodyChildren.indexOf(link.element) + 1]?.textContent).toContain('提取码：1234');
+      await link.trigger('click');
+      expect(favorites.openUrl).toHaveBeenCalledWith('https://pan.quark.cn/s/abc', expect.any(String));
+    } finally { wrapper.unmount(); }
   });
 });

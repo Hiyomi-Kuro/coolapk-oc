@@ -144,6 +144,146 @@ pub fn feed_author(feed: &Value) -> String {
         .to_string()
 }
 
+fn json_text_field(value: &Value, keys: &[&str]) -> String {
+    for key in keys {
+        if let Some(text) = value.get(*key) {
+            match text {
+                Value::String(s) => {
+                    let trimmed = s.trim();
+                    if !trimmed.is_empty() {
+                        return trimmed.to_string();
+                    }
+                }
+                Value::Number(n) => return n.to_string(),
+                _ => {}
+            }
+        }
+    }
+    String::new()
+}
+
+fn article_models(feed: &Value) -> Vec<Value> {
+    let Some(raw) = feed.get("message_raw_output").or_else(|| feed.get("messageRawOutput")) else {
+        return Vec::new();
+    };
+    let parsed = match raw {
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if !trimmed.starts_with('[') {
+                return Vec::new();
+            }
+            serde_json::from_str::<Value>(trimmed).ok()
+        }
+        Value::Array(_) => Some(raw.clone()),
+        _ => None,
+    };
+    parsed
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default()
+}
+
+fn article_card_text(model: &Value, entities: &[Value]) -> Option<String> {
+    let url = model.get("url").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    if url.is_empty() {
+        return None;
+    }
+    let entity = entities.iter().find(|entity| {
+        entity.get("url").and_then(Value::as_str).map(str::trim) == Some(url)
+    })?;
+    let title = json_text_field(entity, &["title", "name"]);
+    let link = json_text_field(entity, &["sell_url", "sellUrl", "buy_url", "buyUrl", "url"]);
+    let price = json_text_field(entity, &["price"]);
+    let subtitle = json_text_field(entity, &["subTitle", "sub_title", "description"]);
+    let mut parts = Vec::new();
+    if !title.is_empty() {
+        parts.push(title);
+    }
+    if !link.is_empty() {
+        parts.push(link);
+    } else if !url.is_empty() {
+        parts.push(url.to_string());
+    }
+    if !price.is_empty() {
+        parts.push(format!("¥{price}"));
+    } else if !subtitle.is_empty() {
+        parts.push(subtitle);
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(format!("[卡片] {}", parts.join(" ")))
+    }
+}
+
+fn article_content_text(feed: &Value) -> String {
+    let models = article_models(feed);
+    if models.is_empty() {
+        return String::new();
+    }
+    let entities: Vec<Value> = feed
+        .get("extra_entities")
+        .or_else(|| feed.get("extraEntities"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut lines: Vec<String> = Vec::new();
+    for model in &models {
+        let Some(object) = model.as_object() else { continue; };
+        let kind = object.get("type").and_then(Value::as_str).unwrap_or_default();
+        match kind {
+            "text" => {
+                let raw = object.get("message").and_then(Value::as_str).unwrap_or_default();
+                let clean = strip_html(raw);
+                let clean = clean.trim();
+                if !clean.is_empty() {
+                    lines.push(clean.to_string());
+                }
+            }
+            "image" => {
+                let description = object
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default();
+                if !description.is_empty() {
+                    lines.push(format!("[图片：{description}]"));
+                } else if object
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .is_some_and(|url| !url.trim().is_empty())
+                {
+                    lines.push("[图片]".to_string());
+                }
+            }
+            "shareUrl" => {
+                let title = json_text_field(model, &["title"]);
+                let url = json_text_field(model, &["url"]);
+                let description = json_text_field(model, &["subTitle", "sub_title"]);
+                if !title.is_empty() || !url.is_empty() {
+                    let mut parts = vec!["[分享链接]".to_string()];
+                    if !title.is_empty() {
+                        parts.push(title);
+                    }
+                    if !url.is_empty() {
+                        parts.push(url);
+                    }
+                    if !description.is_empty() {
+                        parts.push(description);
+                    }
+                    lines.push(parts.join(" "));
+                }
+            }
+            "card" => {
+                if let Some(text) = article_card_text(model, &entities) {
+                    lines.push(text);
+                }
+            }
+            _ => {}
+        }
+    }
+    lines.join("\n")
+}
+
 pub fn feed_text(feed: &Value) -> String {
     let raw = feed
         .get("message")
@@ -151,7 +291,23 @@ pub fn feed_text(feed: &Value) -> String {
         .or_else(|| feed.get("message_raw_output").and_then(Value::as_str))
         .or_else(|| feed.get("title").and_then(Value::as_str))
         .unwrap_or_default();
-    strip_html(raw).trim().to_string()
+    let base = strip_html(raw);
+    let base = base.trim();
+    let article = article_content_text(feed);
+    if article.trim().is_empty() {
+        return base.to_string();
+    }
+    if base.is_empty() {
+        return article;
+    }
+    let compact = |value: &str| value.chars().filter(|ch| !ch.is_whitespace()).collect::<String>();
+    let base_compact = compact(base);
+    let article_compact = compact(&article);
+    if article_compact.contains(&base_compact) {
+        article
+    } else {
+        format!("{base}\n{article}")
+    }
 }
 
 pub fn feed_url(feed_id: &str) -> String {
@@ -562,5 +718,48 @@ fn value_to_string(value: &Value) -> Option<String> {
         Value::String(s) => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),
         _ => None,
+    }
+}
+
+
+#[cfg(test)]
+mod context_article_tests {
+    use super::feed_text;
+    use serde_json::json;
+
+    #[test]
+    fn feed_text_keeps_article_segments_order_links_and_cards() {
+        let feed = json!({
+            "feedType": "feedArticle",
+            "is_html_article": 1,
+            "message": "简介",
+            "message_raw_output": serde_json::to_string(&json!([
+                { "type": "text", "message": "<b>第一段</b>" },
+                { "type": "image", "url": "https://img.example/1.jpg", "description": "" },
+                { "type": "image", "url": "https://img.example/2.jpg", "description": "截图说明" },
+                { "type": "shareUrl", "title": "夸克网盘分享", "subTitle": "资料", "url": "https://pan.quark.cn/s/abc" },
+                { "type": "card", "url": "https://item.example.com/1" },
+                { "type": "text", "message": "结尾" }
+            ])).unwrap(),
+            "extra_entities": [
+                { "url": "https://item.example.com/1", "title": "测试商品", "price": "199", "sell_url": "https://item.example.com/1" }
+            ]
+        });
+        let text = feed_text(&feed);
+        assert!(text.contains("第一段"));
+        assert!(text.contains("[图片]"));
+        assert!(text.contains("[图片：截图说明]"));
+        assert!(text.contains("[分享链接] 夸克网盘分享 https://pan.quark.cn/s/abc 资料"));
+        assert!(text.contains("[卡片] 测试商品 https://item.example.com/1 ¥199"));
+        assert!(text.find("第一段").unwrap() < text.find("截图说明").unwrap());
+        assert!(text.find("截图说明").unwrap() < text.find("夸克网盘分享").unwrap());
+        assert!(text.find("夸克网盘分享").unwrap() < text.find("测试商品").unwrap());
+        assert!(text.find("测试商品").unwrap() < text.find("结尾").unwrap());
+    }
+
+    #[test]
+    fn feed_text_ignores_non_article_raw_output_without_json_array() {
+        let feed = json!({ "message": "普通动态正文", "message_raw_output": "普通动态正文" });
+        assert_eq!(feed_text(&feed), "普通动态正文");
     }
 }

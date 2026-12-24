@@ -188,6 +188,26 @@ describe('FeedImageGrid 点击打开方式', () => {
     wrapper.unmount();
   });
 
+  it('图文分段宫格使用整条动态图片列表并保留全局索引', async () => {
+    useSettingsStore().settings.imageOpenMode = 'internal';
+    const wrapper = mount(FeedImageGrid, {
+      props: {
+        images: ['https://img.example/2.jpg', 'https://img.example/3.jpg'],
+        viewerImages: ['https://img.example/1.jpg', 'https://img.example/2.jpg', 'https://img.example/3.jpg'],
+        viewerIndexOffset: 1,
+      },
+      global: { stubs: { LivePhotoPreview: true } },
+    });
+    try {
+      await wrapper.findAll('.grid-item')[0].trigger('click');
+      await flushPromises();
+      const viewer = useAppStore().activeImageViewer;
+      expect(viewer?.urls).toHaveLength(3);
+      expect(viewer?.currentIndex).toBe(1);
+      expect(viewer?.urls[viewer.currentIndex]).toMatchObject({ sourceUrl: 'https://img.example/2.jpg' });
+    } finally { wrapper.unmount(); }
+  });
+
   it('仅在图片超过 9 张被折叠时才于末张显示总图数角标，点击仍可查看全部图片', async () => {
     const makeImages = (n: number) => Array.from({ length: n }, (_, i) => `https://img.example/${i + 1}.jpg`);
     const nine = mount(FeedImageGrid, {

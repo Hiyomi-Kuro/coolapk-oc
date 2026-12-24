@@ -17,7 +17,7 @@ describe('已安装测试版的当前版本日志', () => {
     expect(result.publishedAt).toMatch(/^2026-10-14 /);
     expect(result.downloadUrl).toBe(currentRelease.html_url);
     expect(fetch.mock.calls.filter(([url]) => String(url).includes('/tags/')).map(([url]) => url)).toEqual([
-      'https://api.github.com/repos/coolapk-desktop/coolapk-desktop/releases/tags/v1.35.0-beta.4',
+      'https://api.github.com/repos/Hiyomi-Kuro/coolapk-oc/releases/tags/v1.35.0-beta.4',
     ]);
   });
 

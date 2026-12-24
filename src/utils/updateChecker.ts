@@ -3,11 +3,16 @@ import type { UpdateChannel } from '../types/settings';
 import { getPlatformInfo, type PlatformInfo } from './platform';
 
 export { APP_VERSION };
-const UPDATE_REPOSITORY = 'coolapk-desktop/coolapk-desktop';
+export const APP_PRODUCT_NAME = 'Coolapk OC';
+export const APP_IDENTIFIER = 'com.coolapk.oc';
+export const UPDATE_REPOSITORY = 'Hiyomi-Kuro/coolapk-oc';
+export const UPDATE_RELEASES_PAGE_URL = `https://github.com/${UPDATE_REPOSITORY}/releases`;
 const RELEASES_URL = `https://api.github.com/repos/${UPDATE_REPOSITORY}/releases`;
 const RELEASE_PAGE_SIZE = 100;
 const RELEASE_LIST_URL = `${RELEASES_URL}?per_page=${RELEASE_PAGE_SIZE}`;
 const RELEASE_REQUEST_TIMEOUT = 10_000;
+const COOLAPK_OC_ANDROID_DEBUG_ASSET = 'app-debug.apk';
+const COOLAPK_OC_ANDROID_DEBUG_TAG = /^v?\d+\.\d+\.\d+-debug$/;
 
 async function fetchReleaseJson(url: string, signal?: AbortSignal): Promise<any> {
   const controller = signal ? undefined : new AbortController();
@@ -44,6 +49,48 @@ export type InstallerAsset = {
   browser_download_url?: string;
 };
 
+export function isCoolapkOcDebugReleaseTag(tagName: string): boolean {
+  return COOLAPK_OC_ANDROID_DEBUG_TAG.test(tagName.trim());
+}
+
+/** 仅信任本仓库 Release 中与标签、文件名完全匹配的 GitHub 下载地址。 */
+export function isCoolapkOcReleaseAssetUrl(url: string, tagName: string, assetName: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') return false;
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
+    const expected = `/${UPDATE_REPOSITORY}/releases/download/${tagName}/${assetName}`;
+    return decodeURIComponent(parsed.pathname) === expected;
+  } catch {
+    return false;
+  }
+}
+
+/** 目前仅 Android aarch64 的 app-debug.apk 具备可验证的 Coolapk OC 安装包身份。 */
+export function isCoolapkOcCompatiblePackage(
+  fileName: string,
+  platform: PlatformInfo,
+  packageType: UpdatePackageType
+): boolean {
+  return platform.os === 'android'
+    && platform.arch === 'aarch64'
+    && packageType === 'installer'
+    && fileName === COOLAPK_OC_ANDROID_DEBUG_ASSET;
+}
+
+export function isCoolapkOcCompatibleAsset(
+  asset: InstallerAsset,
+  tagName: string,
+  platform: PlatformInfo,
+  packageType: UpdatePackageType
+): boolean {
+  const name = asset.name || '';
+  const url = asset.browser_download_url || '';
+  return isCoolapkOcCompatiblePackage(name, platform, packageType)
+    && isCoolapkOcDebugReleaseTag(tagName)
+    && isCoolapkOcReleaseAssetUrl(url, tagName, name);
+}
+
 export function isUpdateAssetCompatible(
   name: string,
   platform: PlatformInfo,
@@ -65,8 +112,9 @@ export function isUpdateAssetCompatible(
   if (platform.os === 'android') {
     return packageType === 'installer'
       && platform.arch === 'aarch64'
-      && /^coolapk-v?.+-android-arm64(?:-\d+-\d+)?\.apk$/i.test(name)
-      && Boolean(versionFromAssetName(name));
+      && (name === COOLAPK_OC_ANDROID_DEBUG_ASSET
+        || (/^coolapk-v?.+-android-arm64(?:-\d+-\d+)?\.apk$/i.test(name)
+          && Boolean(versionFromAssetName(name))));
   }
   if (platform.os !== 'windows') return false;
   // 线性拆分名称，避免可重叠重复分组在长文件名上产生大量回溯。
@@ -195,13 +243,18 @@ export function normalizeVersion(value: string): string | null {
 
 export function isVersionAllowedInChannel(version: string, channel: UpdateChannel): boolean {
   const parsed = parseVersion(version);
-  return Boolean(parsed && (channel === 'beta' || parsed.prerelease.length === 0));
+  if (!parsed) return false;
+  if (channel === 'beta') return true;
+  return parsed.prerelease.length === 0
+    || (parsed.prerelease.length === 1 && parsed.prerelease[0].toLowerCase() === 'debug');
 }
 
 function isReleaseInChannel(release: any, channel: UpdateChannel): boolean {
   return Boolean(release && !release.draft && normalizeVersion(release.tag_name)
     && (channel === 'stable' ? !release.prerelease && isVersionAllowedInChannel(release.tag_name, 'stable')
-      : !release.prerelease || /^v?\d+\.\d+\.\d+-beta\.[1-9]\d*$/.test(release.tag_name)));
+      : !release.prerelease
+        || /^v?\d+\.\d+\.\d+-beta\.[1-9]\d*$/.test(release.tag_name)
+        || COOLAPK_OC_ANDROID_DEBUG_TAG.test(release.tag_name)));
 }
 
 async function pickRelease(channel: UpdateChannel, platform: PlatformInfo, packageType: UpdatePackageType) {
@@ -291,40 +344,11 @@ export function getCurrentVersionChangelog(version = APP_VERSION, remoteBody?: s
 
 function selectReleaseAsset(release: any, currentPlatform: PlatformInfo, packageType: UpdatePackageType): InstallerAsset | undefined {
   const tagName = release.tag_name || '';
-  // 按平台、发行方式、架构和 release 版本选择更新包。
-  const assets: InstallerAsset[] = release.assets || [];
-  const candidates = assets.filter((asset) => {
-    if (!asset.name || !asset.browser_download_url) return false;
-    if (currentPlatform.os === 'macos' || currentPlatform.os === 'linux') {
-      return isUpdateAssetCompatible(asset.name, currentPlatform, packageType);
-    }
-    if (currentPlatform.os === 'android') {
-      return packageType === 'installer' && /-android-arm64\.apk$/i.test(asset.name);
-    }
-    return packageType === 'portable'
-      ? /[-_]portable\.exe$/i.test(asset.name)
-      : /[-_]setup\.exe$/i.test(asset.name);
-  });
-  const tagVersion = normalizeVersion(tagName);
-  const versionedCandidates = candidates.filter((asset) => Boolean(asset.name && versionFromAssetName(asset.name)));
-  const versionMatched = candidates.filter(
-    (asset) => Boolean(asset.name && tagVersion && versionFromAssetName(asset.name) === tagVersion)
-  );
-  // 如果资源名明确带版本号但与 release 不一致，禁止误下载旧安装包；
-  // 只有资源名完全不含版本号时才允许兼容旧发布格式。
-  const validCandidates = versionMatched.length > 0
-    ? versionMatched
-    : versionedCandidates.length > 0
-      ? []
-      : candidates;
-
-  const selectedAsset = (packageType === 'deb' || packageType === 'rpm'
-    ? validCandidates[0]
-    : packageType === 'portable'
-    ? selectPortableAsset(validCandidates, currentPlatform)
-    : selectInstallerAsset(validCandidates, currentPlatform));
-  return selectedAsset;
-
+  // 只接受本仓库已发布并验证过身份的安装包；上游 coolapk-desktop 安装包与
+  // Coolapk OC（com.coolapk.oc）Bundle ID 不同，绝不能作为兼容更新包。
+  const assets: InstallerAsset[] = Array.isArray(release.assets) ? release.assets : [];
+  return assets.find((asset) => asset.name && asset.browser_download_url
+    && isCoolapkOcCompatibleAsset(asset, tagName, currentPlatform, packageType));
 }
 
 export async function checkLatestRelease(
@@ -344,11 +368,17 @@ export async function checkLatestRelease(
   let notesRelease = release;
   if (!hasNew && normalizeVersion(tagName) !== normalizeVersion(APP_VERSION)) {
     notesRelease = null;
-    const currentRelease = await fetchReleaseJson(
-      `${RELEASES_URL}/tags/v${encodeURIComponent(APP_VERSION)}`,
-    ).catch(() => null);
-    if (currentRelease && !currentRelease.draft && normalizeVersion(currentRelease.tag_name) === normalizeVersion(APP_VERSION)) {
-      notesRelease = currentRelease;
+    const currentTags = [`v${encodeURIComponent(APP_VERSION)}`];
+    if (!APP_VERSION.includes('-')) currentTags.push(`v${encodeURIComponent(APP_VERSION)}-debug`);
+    for (const tag of currentTags) {
+      const currentRelease = await fetchReleaseJson(`${RELEASES_URL}/tags/${tag}`).catch(() => null);
+      const releaseVersion = currentRelease ? normalizeVersion(currentRelease.tag_name) : null;
+      const currentVersion = normalizeVersion(APP_VERSION);
+      if (currentRelease && !currentRelease.draft && currentVersion
+        && (releaseVersion === currentVersion || releaseVersion === `${currentVersion}-debug`)) {
+        notesRelease = currentRelease;
+        break;
+      }
     }
   }
   const releaseNotes = hasNew
@@ -362,7 +392,7 @@ export async function checkLatestRelease(
     latestVersion: tagName || '最新发布',
     releaseNotes,
     publishedAt,
-    downloadUrl: notesRelease?.html_url || `https://github.com/${UPDATE_REPOSITORY}/releases`,
+    downloadUrl: notesRelease?.html_url || UPDATE_RELEASES_PAGE_URL,
     installerUrl,
     installerName: selectedAsset?.name,
     packageType,

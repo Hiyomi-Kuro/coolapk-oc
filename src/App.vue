@@ -71,11 +71,7 @@
         ></div>
 
         <p v-if="updateInfo.hasNew && !canInstallInApp" class="startup-update-notes">
-          {{ isMacOS
-            ? '请先将应用移到 Applications 或其他可写目录；从磁盘映像运行时请手动下载安装。'
-            : isLinux
-            ? '当前运行方式无法自动更新，请使用 AppImage 或通过 deb/rpm 安装后再检查更新。'
-            : '当前平台暂不支持应用内自动安装，请前往发布页面下载安装。' }}
+          当前平台暂无通过 Coolapk OC 应用身份校验的自动更新包，请前往本仓库发布页面手动下载安装。
         </p>
 
         <div class="startup-update-actions">
@@ -202,8 +198,9 @@ import { useSettingsStore } from './stores/settings';
 import { isUpdateTask, useDownloadStore } from './stores/downloads';
 import {
   APP_VERSION,
+  UPDATE_RELEASES_PAGE_URL,
   checkLatestRelease,
-  isUpdateAssetCompatible,
+  isCoolapkOcCompatiblePackage,
   isUpdatePackageType,
   isNewerVersion,
   isVersionAllowedInChannel,
@@ -388,9 +385,9 @@ const isWindows = ref(false);
 const isAndroid = ref(false);
 const isMacOS = ref(false);
 const isLinux = ref(false);
-const canInstallInApp = computed(() => (isWindows.value || isAndroid.value || isMacOS.value || isLinux.value)
-  && updatePackageType.value !== 'unsupported');
-const appUpdateName = computed(() => isAndroid.value ? '酷安' : '酷安桌面版');
+// 当前仓库只发布经身份校验的 Android 调试 APK；桌面端一律使用手动下载提示。
+const canInstallInApp = computed(() => isAndroid.value && updatePackageType.value === 'installer');
+const appUpdateName = 'Coolapk OC';
 const updatePackageType = ref<UpdatePackageType>('unsupported');
 let unregisterHotkeys: (() => void) | null = null;
 let unregisterSelectionClear: (() => void) | null = null;
@@ -484,12 +481,19 @@ async function checkForUpdate(manual = false) {
     if (manual && canInstallInApp.value && !readyInfo.value) {
       await restorePendingUpdate();
     }
+    const currentPlatform = await getPlatformInfo();
     const result = await checkLatestRelease(
       channel,
       undefined,
       updatePackageType.value
     );
     if (epoch !== updateChannelEpoch) return;
+    // 双重校验：即使上游或远端元数据返回了安装包，身份不匹配也绝不自动下载或安装。
+    if (result.installerUrl && (!result.installerName
+      || !isCoolapkOcCompatiblePackage(result.installerName, currentPlatform, result.packageType || updatePackageType.value))) {
+      result.installerUrl = undefined;
+      result.installerName = undefined;
+    }
     logDiagnostic('info', 'update', 'check_finished', `has_new=${result.hasNew} has_package=${Boolean(result.installerUrl)}`);
     const latestVersion = normalizeVersion(result.latestVersion || '') || '';
     const ignoredVersion = normalizeVersion(settingsStore.settings.ignoredUpdateVersion) || '';
@@ -553,7 +557,7 @@ async function checkForUpdate(manual = false) {
     updateInfo.value = {
       hasNew: false,
       releaseNotes: '检查更新失败，请检查网络连接后重试。',
-      downloadUrl: 'https://github.com/coolapk-desktop/coolapk-desktop/releases',
+      downloadUrl: UPDATE_RELEASES_PAGE_URL,
     };
   }
 }
@@ -588,6 +592,11 @@ async function startBackgroundDownload(info: UpdateInfo, manual = false) {
     return;
   }
   if (!canInstallInApp.value || !url || updateDownloadInFlight || downloading.value) return;
+  const platform = await getPlatformInfo();
+  if (!info.installerName || !isCoolapkOcCompatiblePackage(info.installerName, platform, info.packageType || updatePackageType.value)) {
+    updateInfo.value = { ...info, installerUrl: undefined, installerName: undefined };
+    return;
+  }
   lastUpdateAttempt.value = info;
   updateDownloadInFlight = true;
   logDiagnostic('info', 'update', 'download_started');
@@ -610,8 +619,14 @@ async function startBackgroundDownload(info: UpdateInfo, manual = false) {
   let unlisten: (() => void) | null = null;
   let lastDownloaded = 0;
   try {
-    unlisten = await listen<{ downloaded: number; total: number }>('update-download-progress', (event) => {
-      const { downloaded, total } = event.payload;
+    unlisten = await listen<{ downloaded: number; total: number; reset?: boolean }>('update-download-progress', (event) => {
+      const { downloaded, total, reset } = event.payload;
+      if (reset) {
+        lastDownloaded = 0;
+        downloading.value = { downloaded: 0, total: 0, percent: 0 };
+        downloadStore.updateUpdateProgress(updateTaskId, 0, 0);
+        return;
+      }
       // 丢弃异常的倒退事件，避免进度条因旧任务或事件乱序反复跳动。
       if (downloaded < lastDownloaded) return;
       lastDownloaded = downloaded;
@@ -624,6 +639,9 @@ async function startBackgroundDownload(info: UpdateInfo, manual = false) {
     });
     const path = await CoolapkTauriAPI.downloadUpdate(url, {
       speedLimitKbps: settingsStore.settings.updateSpeedLimitKBps,
+      route: settingsStore.settings.updateDownloadRoute,
+      proxy: settingsStore.settings.updateDownloadProxy,
+      customProxy: settingsStore.settings.updateDownloadCustomProxy,
     });
     logDiagnostic('info', 'update', 'download_finished');
     const downloadedVersion = normalizeVersion(info.latestVersion || '') || info.latestVersion || '';
@@ -674,7 +692,7 @@ async function startBackgroundDownload(info: UpdateInfo, manual = false) {
         void desktopNotify(
           {
             title: '更新包下载完成',
-            body: `${appUpdateName.value} ${info.latestVersion || ''} 更新包已下载完成，点击安装即可升级。`,
+            body: `${appUpdateName} ${info.latestVersion || ''} 更新包已下载完成，点击安装即可升级。`,
           },
           settingsStore.settings.notificationSound
         );
@@ -717,6 +735,16 @@ function installNow() {
       await settingsStore.flushSettings();
       if (!isVersionAllowedInChannel(info.version, settingsStore.settings.updateChannel)) {
         installingUpdate.value = false;
+        return;
+      }
+      const platform = await getPlatformInfo();
+      if (!info.fileName || !isCoolapkOcCompatiblePackage(info.fileName, platform, info.packageType)) {
+        localStorage.removeItem(PENDING_UPDATE_KEY);
+        readyInfo.value = null;
+        closeReadyUpdate();
+        installingUpdate.value = false;
+        downloadError.value = '更新包身份与当前 Coolapk OC 应用不匹配，已取消安装。';
+        await CoolapkTauriAPI.cleanupUpdatePackages().catch(() => undefined);
         return;
       }
       const result = await CoolapkTauriAPI.installUpdate(info.path, info.packageType === 'portable');
@@ -785,7 +813,7 @@ function openUpdate() {
 }
 
 function openReleasePage() {
-  const url = updateInfo.value?.downloadUrl || 'https://github.com/coolapk-desktop/coolapk-desktop/releases';
+  const url = updateInfo.value?.downloadUrl || UPDATE_RELEASES_PAGE_URL;
   void CoolapkTauriAPI.openUrl(url, 'system');
 }
 
@@ -814,14 +842,9 @@ async function restorePendingUpdate(): Promise<boolean> {
       ? pending.fileName
       : path.split(/[\\/]/).pop() || '';
     const fileVersion = versionFromAssetName(fileName);
-    if (!version || !path || fileVersion !== version || !isNewerVersion(version)
+    const versionMatchesFile = fileVersion ? fileVersion === version : fileName === 'app-debug.apk';
+    if (!version || !path || !versionMatchesFile || !isNewerVersion(version)
       || !isVersionAllowedInChannel(version, settingsStore.settings.updateChannel)) {
-      await clearInvalidPending();
-      return false;
-    }
-
-    const available = await CoolapkTauriAPI.isUpdatePackageAvailable(path);
-    if (!available) {
       await clearInvalidPending();
       return false;
     }
@@ -831,8 +854,14 @@ async function restorePendingUpdate(): Promise<boolean> {
     const currentPlatform = await getPlatformInfo();
     if (
       packageType !== currentPackageType ||
-      !isUpdateAssetCompatible(fileName, currentPlatform, packageType)
+      !isCoolapkOcCompatiblePackage(fileName, currentPlatform, packageType)
     ) {
+      await clearInvalidPending();
+      return false;
+    }
+
+    const available = await CoolapkTauriAPI.isUpdatePackageAvailable(path);
+    if (!available) {
       await clearInvalidPending();
       return false;
     }
@@ -914,6 +943,11 @@ onMounted(() => {
       await restorePendingUpdate();
       // 启动时以当前渠道为准清理不可安装的更新镜像（覆盖跨会话的渠道/版本残留）。
       removeDisallowedUpdateRecords((version) => isVersionAllowedInChannel(version, settingsStore.settings.updateChannel));
+    } else if (localStorage.getItem(PENDING_UPDATE_KEY)) {
+      // 旧版本可能缓存过上游安装包；当前平台没有经过身份校验的自动更新包时直接清理。
+      localStorage.removeItem(PENDING_UPDATE_KEY);
+      removeDisallowedUpdateRecords(() => false);
+      await CoolapkTauriAPI.cleanupUpdatePackages().catch(() => undefined);
     }
     if (!import.meta.env.DEV && settingsStore.settings.checkUpdateOnStartup) {
       void checkForUpdate();
