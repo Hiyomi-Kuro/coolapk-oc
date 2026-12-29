@@ -142,6 +142,24 @@ async fn read_endpoint_requires_read_scope() {
 }
 
 #[tokio::test]
+async fn rank_endpoint_requires_token_and_rejects_unknown_type() {
+    let ctx = test_ctx("rank-read", vec![AgentBridgeScope::Read], AgentBridgeTransport::Tcp);
+    let unauthorized = build_router(Arc::clone(&ctx))
+        .oneshot(request("/v1/rank?type=week", None))
+        .await
+        .unwrap();
+    assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+
+    let invalid = build_router(ctx)
+        .oneshot(request("/v1/rank?type=unknown", Some("test-token")))
+        .await
+        .unwrap();
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    let body = to_bytes(invalid.into_body(), 64 * 1024).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("不支持的榜单类型"));
+}
+
+#[tokio::test]
 async fn tcp_transport_rejects_foreign_host_header() {
     let ctx = test_ctx("host-check", vec![AgentBridgeScope::Read], AgentBridgeTransport::Tcp);
     let request = Request::builder()
@@ -1157,7 +1175,16 @@ async fn mcp_tools_list_follows_scope() {
     let names = tool_names(&value);
     assert!(names.contains(&"coolapk_search".to_string()));
     assert!(names.contains(&"coolapk_feed_detail".to_string()));
+    assert!(names.contains(&"coolapk_rank".to_string()));
     assert!(names.contains(&"coolapk_health".to_string()));
+
+    let (_, invalid_rank) = mcp_send(
+        &read_ctx,
+        serde_json::json!({ "jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": { "name": "coolapk_rank", "arguments": { "type": "unknown" } } }),
+    )
+    .await;
+    assert_eq!(invalid_rank["result"]["isError"], true);
+    assert!(invalid_rank["result"]["content"][0]["text"].as_str().unwrap().contains("不支持的榜单类型"));
 
     let no_scope = test_ctx("mcp-list-empty", vec![], AgentBridgeTransport::Tcp);
     let (_, value) = mcp_send(&no_scope, serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).await;

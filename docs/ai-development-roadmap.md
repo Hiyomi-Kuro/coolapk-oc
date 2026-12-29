@@ -8,7 +8,7 @@
 - 现有能力：`CoolapkClient`（11500+ 行）、账号/多账号/Cookie、动态/评论/用户/话题/搜索/收藏/收藏单/产品/通知/私信/互动写入；Agent Bridge（REST + MCP Streamable HTTP + token + scope + 写闸门 confirm/dry-run/auto/disabled + 限流 + 审计）；前端 Pinia 状态、Markdown/确认弹窗/设置页体系。
 - 审计发现并修复/注意：
   - MCP 工具表原位于 `agent_bridge/mcp.rs`，已抽到 `agent_bridge/tools.rs` 共享；
-  - 缺话题动态、热榜/最新快讯工具，已基于现有 client 方法新增 `coolapk_topic_feeds`、`coolapk_hot_feeds`、`coolapk_latest_feeds`；
+  - 缺话题动态、热榜/最新快讯工具，已基于现有 client 方法新增 `coolapk_topic_feeds`、`coolapk_hot_feeds`、`coolapk_latest_feeds`，并同步官方榜单只读工具 `coolapk_rank`；
   - 原 Agent Bridge 写操作确认弹窗只展示摘要，已扩展为展示内容/目标/收件人预览；
   - 本项目环境默认无 Node/Rust/Android SDK，已在本地验证环境安装 Rust（含测试用最小依赖）与 Node 依赖；原生 Android SDK/NDK 不在本机时需用 GitHub Actions 或自行准备。
 
@@ -28,7 +28,7 @@
 | API 密钥安全存储 | 已完成桌面/移动回退 | `ai/security/secret_store.rs`；桌面 keyring（Linux-native/Windows/macOS），Android/iOS 回退 0600 应用私有文件（非 Android Keystore；见已知限制） |
 | AI 对话中心（流式/Markdown/代码块/复制/重新生成/停止/多轮/会话 CRUD/搜索/持久化/模型切换/上下文/重试/导出/工具步骤展示） | 已完成 | `AiChatPanel.vue` + `AiResultView.vue` + `AiToolSteps.vue` + agent 流式事件 |
 | 嵌入式 Agent 引擎（多轮工具循环/中断/超时/重试/工具上限/上下文压缩/预算/调用记录） | 已完成 | `ai/agent/mod.rs`；集成测试覆盖多步工具调用、取消、事件流、持久化 |
-| 酷安工具统一注册中心（MCP 与内置 Agent 共用） | 已完成 | `agent_bridge/tools.rs` + `ai/embedded.rs`；未走 HTTP 回环；新增话题/热榜/快讯只读工具 |
+| 酷安工具统一注册中心（MCP 与内置 Agent 共用） | 已完成 | `agent_bridge/tools.rs` + `ai/embedded.rs`；未走 HTTP 回环；新增话题/热榜/快讯/官方榜单（`coolapk_rank`）只读工具 |
 | 统一权限管理（默认只读、disabled/dry-run/confirm/auto、删除/私信强制 confirm、确认展示内容、统一审计） | 已完成 | `security/policy.rs`、`ai/embedded.rs`、`agent_bridge/write.rs`、`agentBridgeConfirm.ts`；单测覆盖强制降级 |
 | AI 上下文系统（页面上下文/动态/评论分页分批摘要/历史压缩/知识库片段） | 已完成 | `ai/context/mod.rs`；动态分析自动分页读取评论并在超预算时分批摘要；评论/样本限制在结果中展示 |
 

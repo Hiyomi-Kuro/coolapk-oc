@@ -558,6 +558,20 @@ static TOOLS: &[ToolSpec] = &[
         },
     },
     ToolSpec {
+        name: "coolapk_rank",
+        description: "获取酷安官方榜单（只读）：day（今日热门）、week（周榜）、month（月榜）、favorite（收藏榜）、index（酷安指数）、picture（酷图榜）。",
+        scope: Some(AgentBridgeScope::Read),
+        schema: || {
+            object_schema(
+                json!({
+                    "type": { "type": "string", "enum": ["day", "week", "month", "favorite", "index", "picture"], "description": "榜单类型，默认 week（收藏榜填 favorite）" },
+                    "page": { "type": "integer", "minimum": 1, "description": "页码，从 1 开始" }
+                }),
+                vec![],
+            )
+        },
+    },
+    ToolSpec {
         name: "coolapk_hot_feeds",
         description: "获取酷安热榜/热门动态（只读，分页）。",
         scope: Some(AgentBridgeScope::Read),
@@ -663,6 +677,10 @@ async fn dispatch(ctx: &BridgeCtx, name: &str, args: &Value) -> Result<Value, Ap
             let tag = required_arg(args, "tag", "话题 tag")?;
             let list_type = string_arg(args, "listType").unwrap_or_default();
             ops::topic_feeds(ctx, &tag, page_arg(args), &list_type).await
+        }
+        "coolapk_rank" => {
+            let rank_type = string_arg(args, "type").unwrap_or_else(|| "week".to_string());
+            ops::rank_feeds(ctx, &rank_type, page_arg(args)).await
         }
         "coolapk_hot_feeds" => ops::hot_feeds(ctx, page_arg(args)).await,
         "coolapk_latest_feeds" => ops::latest_feeds(ctx, page_arg(args)).await,

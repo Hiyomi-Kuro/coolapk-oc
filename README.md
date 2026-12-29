@@ -67,8 +67,10 @@ Agent Bridge 是 Coolapk OC 内置的本地自动化接口，适合以下场景�
 - 删除、取消收藏/关注、发送私信等敏感操作会强制进入应用内确认；商品/数码能力只提供只读工具，不提供下单或交易操作。
 - 每次调用写入本地审计记录，不记录正文、图片、Cookie 或 API Key。
 - MCP 使用 Streamable HTTP，与 REST 共用同一套工具注册表、限流桶、确认通道和审计文件。
+- 提供只读榜单接口 `GET /v1/rank` 与 `coolapk_rank` MCP/AI 工具（今日热门、周榜、月榜、收藏榜、酷安指数、酷图榜）。
+- 提供零依赖 stdio 桥接脚本 `scripts/coolapk-mcp-stdio.mjs`，应用未运行时可优雅降级完成 MCP 握手，避免客户端启动报错。
 
-详细开启步骤、接入地址、工具列表、确认闸门与错误码见 [本地 Agent 接口文档](docs/agent-bridge.md)。
+详细开启步骤、接入地址、工具列表、确认闸门、stdio 桥接与错误码见 [本地 Agent 接口文档](docs/agent-bridge.md)。
 
 ## 普通酷安客户端能力
 

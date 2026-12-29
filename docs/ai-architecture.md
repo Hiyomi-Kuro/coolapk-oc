@@ -93,6 +93,7 @@
 - 从 `agent_bridge/mcp.rs` 抽出 ToolSpec 表、schema、`dispatch` 与参数 helper 到 `agent_bridge/tools.rs`。
 - `agent_bridge::tools::execute_with_audit(ctx, auth, name, args, label)` 统一校验：工具存在、授权 scope、限流桶、业务分派、只读审计；写工具由 `write::execute` 走写操作闸门与写审计。
 - 新增 `coolapk_topic_feeds`、`coolapk_hot_feeds`、`coolapk_latest_feeds` 只读工具，补充话题追踪/信息流所需能力（复用 `CoolapkClient` 既有方法）。
+- 同步上游榜单能力新增 `coolapk_rank` 只读工具，并与 `GET /v1/rank`（`day/week/month/favorite/index/picture`）共用 `ops::rank_feeds` 实现与 `read` 授权检查。
 - MCP 的 `tools/list` / `tools/call` 与内置 Agent 都调用同一实现；内置 Agent 不请求 localhost HTTP，直接调用 `embedded_ctx` + `execute_shared_tool`。
 
 ## 3. OpenCode Go 接入
